@@ -1,0 +1,80 @@
+name: Collect game data
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'data/**'
+      - '**.md'
+  pull_request:
+  schedule:
+    - cron: '17,47 * * * *'
+    - cron: '37 17 * * *'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Sources to refresh
+        type: choice
+        options: [all, game, equipment]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collect-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+      - run: python3 -m collector verify
+
+  update:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check client, master and ship reports
+        if: github.event.schedule != '37 17 * * *' && inputs.target != 'equipment'
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            python3 -m collector poll
+          else
+            python3 -m collector refresh
+          fi
+      - name: Collect observed improvements and development results
+        if: github.event.schedule == '37 17 * * *' || inputs.target == 'all' || inputs.target == 'equipment' || github.event_name == 'push'
+        run: python3 -m collector equipment
+      - name: Verify generated data
+        run: |
+          python3 -m collector verify
+          python3 -m unittest discover -s tests -q
+          git diff --stat -- data | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish changes only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- data/ships.json data/items.json data/series.json data/remodel.json \
+            data/growth.json data/pending.json data/equipment_rules.json data/manifest.json \
+            data/improvements.json data/poi_cursors.json data/development.json
+          if git diff --cached --quiet; then
+            echo "No data changes." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "data: update game and player observations $(date -u +%F)"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:main

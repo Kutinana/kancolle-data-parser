@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+.env*
+local/
+inputs/
+main.js
+start2.json
+api_start2*.json
+ship-stat*.json*
+*.nedb
+*.part
+*.har
+*.log
