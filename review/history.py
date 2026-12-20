@@ -42,10 +42,11 @@ def choose(repo, fetch, requested=''):
     else:
         url = f'actions/artifacts?name={NAME}&per_page=100'
     artifacts = fetch(url)['artifacts']
-    for artifact in sorted(artifacts, key=lambda a: a['id'], reverse=True):
+    # Artifact IDs can decrease across consecutive uploads. Use GitHub's UTC timestamps.
+    for artifact in sorted(artifacts, key=lambda a: (a['created_at'], a['id']), reverse=True):
         if artifact['name'] != NAME or artifact['expired']:
             continue
-        rid = str(artifact.get('workflow_run', {}).get('id') or requested)
+        rid = str((artifact.get('workflow_run') or {}).get('id') or requested)
         if not rid.isdecimal() or (requested and rid != requested):
             continue
         run = fetch('actions/runs/' + rid)

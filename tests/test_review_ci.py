@@ -26,7 +26,14 @@ class HistoryTests(unittest.TestCase):
             for i in range(1, 7)
         }
         self.artifacts = [
-            dict(name='kcwiki-state', expired=False, id=i * 10, workflow_run={'id': i}) for i in self.runs
+            dict(
+                name='kcwiki-state',
+                expired=False,
+                id=i * 10,
+                workflow_run={'id': i},
+                created_at=f'2026-12-20T02:24:{i:02}Z',
+            )
+            for i in self.runs
         ]
 
     def fetch(self, query):
@@ -42,6 +49,18 @@ class HistoryTests(unittest.TestCase):
         self.runs[2]['conclusion'] = 'failure'
         self.assertEqual(history.choose(self.repo, self.fetch)[1], '1')
         self.artifacts[0]['expired'] = True
+        self.assertEqual(history.choose(self.repo, self.fetch), (None, None))
+
+    def test_latest_state_by_creation_time_even_when_artifact_ids_decrease(self):
+        self.artifacts[-1]['id'] = 1
+        self.assertEqual(history.choose(self.repo, self.fetch)[1], '6')
+        self.runs[6]['conclusion'] = 'failure'
+        self.assertEqual(history.choose(self.repo, self.fetch)[1], '5')
+
+    def test_explicit_run_with_no_embedded_workflow_metadata(self):
+        self.artifacts = [self.artifacts[1]]
+        self.artifacts[0]['workflow_run'] = None
+        self.assertEqual(history.choose(self.repo, self.fetch, '2')[1], '2')
         self.assertEqual(history.choose(self.repo, self.fetch), (None, None))
 
     def test_explicit_run_never_falls_back_to_latest(self):
