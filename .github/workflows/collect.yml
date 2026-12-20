@@ -42,6 +42,8 @@ jobs:
     permissions:
       contents: write
     timeout-minutes: 18
+    outputs:
+      revision: ${{ steps.publish.outputs.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,17 +66,34 @@ jobs:
           python3 -m unittest discover -s tests -q
           git diff --stat -- data | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish changes only
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git add -- data/ships.json data/items.json data/series.json data/remodel.json \
             data/growth.json data/pending.json data/equipment_rules.json data/manifest.json \
             data/improvements.json data/poi_cursors.json data/development.json
+          if [ -f data/recent_improvements.json ]; then
+            git add -- data/recent_improvements.json
+          fi
           if git diff --cached --quiet; then
             echo "No data changes." >> "$GITHUB_STEP_SUMMARY"
+            if [ "$GITHUB_EVENT_NAME" = push ]; then echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"; fi
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m "data: update game and player observations $(date -u +%F)"
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  kcwiki:
+    needs: update
+    if: needs.update.outputs.revision != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/kcwiki.yml
+    with:
+      revision: ${{ needs.update.outputs.revision }}
+      mode: fresh

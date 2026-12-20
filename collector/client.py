@@ -20,7 +20,7 @@ def require(match, label):
     return match
 
 
-def identifiers(source):
+def aligned(source):
     # Locate just the indexed string array. Match known property names using
     # the client's case-swapped alphabet. Derive a unique circular shift from
     # independent getter shapes, then validate each body against a strict grammar.
@@ -39,7 +39,13 @@ def identifiers(source):
     best = votes.most_common(2)
     if not best or best[0][1] != len(GETTERS) or (len(best) > 1 and best[0][1] == best[1][1]):
         raise ValueError('No unique client string-table alignment')
-    names = {(pos - best[0][0]) % size: name for name, pos in positions.items()}
+    return bundle, strings, best[0][0], positions
+
+
+def identifiers(source):
+    bundle, strings, shift, positions = aligned(source)
+    size = len(strings)
+    names = {(pos - shift) % size: name for name, pos in positions.items()}
 
     def resolve(m):
         name = names.get(int(m[1], 16) % size)

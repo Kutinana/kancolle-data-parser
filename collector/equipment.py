@@ -73,22 +73,63 @@ def positive(table, topic, row, items, ships):
     include(variant['seen'].setdefault(str(helper), {}).setdefault(str(day), []), level)
 
 
+DAY = 86400000
+WINDOW = 14 * DAY
+
+
+def add_recent(recent, topic, row):
+    """Only keep the most recent list and ordinary cost evidence per condition."""
+    if topic == 'updates' or (topic == 'costs' and (row['changeFlag'] or row['itemLevel'] >= 10)):
+        return
+    key = '/'.join(str(natural(row[k])) for k in ('itemId','recipeId','day','observedSecondShipId'))
+    pair = recent.setdefault(key,[0,0])
+    idx = int(topic == 'costs')
+    pair[idx] = max(pair[idx],natural(row['lastReported']))
+
+
+def trim_recent(recent, state):
+    result = {}
+    for key in sorted(recent):
+        times = [n if state[t]-WINDOW <= n <= state[t] else 0
+                 for t,n in zip(TOPICS[:2],recent[key])]
+        if any(times):
+            result[key] = times
+    return result
+
+
+def read_recent(folder, state):
+    if 'recent_sha256' not in state:
+        return {}
+    body = (folder/'recent_improvements.json').read_bytes()
+    check(sha(body) == state['recent_sha256'], 'Inconsistent dated observations')
+    recent = json.loads(body)
+    check(trim_recent(recent,state) == recent, 'Invalid dated observation window')
+    return recent
+
+
 def refresh_recipes(folder, items, ships):
     state = read(folder, 'poi_cursors', {})
     table = read(folder, 'improvements', {})
     if state:
         check(state['sha256'] == sha(render(table)), 'Inconsistent improvement snapshot')
+    recent = read_recent(folder, state)
     for topic in TOPICS:
         count = 0
-        for row in changes(topic, state.get(topic, 0)):
+        start = state.get(topic, 0)
+        if topic != 'updates' and 'recent_sha256' not in state:
+            start = max(0, start - WINDOW)
+        for row in changes(topic, start):
             positive(table, topic, row, items, ships)
+            add_recent(recent,topic,row)
             state[topic] = max(state.get(topic, 0), natural(row['lastReported']))
             count += 1
         check(state.get(topic, 0) > 0, 'Empty initial observation feed')
         print(topic, count, 'facts read', flush=True)
     body = render(dict(sorted(table.items(), key=lambda p: int(p[0]))))
     state['sha256'] = sha(body)
-    save(folder, {'improvements': body, 'poi_cursors': render(state)})
+    window = render(trim_recent(recent,state))
+    state['recent_sha256'] = sha(window)
+    save(folder, {'improvements': body, 'recent_improvements': window, 'poi_cursors': render(state)})
 
 
 def development(blob):

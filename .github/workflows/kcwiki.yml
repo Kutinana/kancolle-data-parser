@@ -1,0 +1,88 @@
+name: kcwiki review
+run-name: kcwiki · ${{ inputs.mode || 'fresh' }} ${{ inputs.run_id }}
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Exact commit published by the collector
+        required: true
+        type: string
+      mode:
+        type: string
+        default: fresh
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check 复核既有候选，fresh 用当前 main 数据生成新报告'
+        type: choice
+        options: [check, fresh]
+        default: check
+        required: true
+      run_id:
+        description: 'check 可填写原始 Actions 运行 ID，留空选最近一次成功的新报告'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      REVIEW_MODE: ${{ inputs.mode }}
+      SOURCE_RUN: ${{ inputs.run_id }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Check out the exact data commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - name: Verify the collector snapshot
+        if: env.REVIEW_MODE == 'fresh'
+        run: python3 -m collector verify
+      - name: Locate and verify the prior batch
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m review.history
+      - name: Generate the review against live kcwiki
+        env:
+          PREVIOUS: ${{ steps.prior.outputs.run_id }}
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$PREVIOUS" ]]; then args+=(--previous local/previous); fi
+          case "$REVIEW_MODE" in
+            fresh) python3 -m review fresh --revision "$(git rev-parse HEAD)" "${args[@]}" ;;
+            check) python3 -m review check "${args[@]}" ;;
+            *) exit 2 ;;
+          esac
+      - name: Save frozen baseline and candidate
+        if: env.REVIEW_MODE == 'fresh'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kcwiki-state
+          path: local/result/state/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+      - name: Upload the human review package
+        id: report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kcwiki-review
+          path: local/result/delivery/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+      - name: Summarize updates, conflicts and review links
+        env:
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+          PREVIOUS_RUN: ${{ steps.prior.outputs.run_id }}
+        run: python3 -m review.summary

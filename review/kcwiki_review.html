@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>kcwiki · 更新核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#152f40;font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:1450px;margin:auto;padding:28px 4vw}header{background:#0d3140;color:#f6fafb;border-top:5px solid #65d8bb}header main{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px}h1{font-size:27px;letter-spacing:.04em;margin:4px 0}.brand{color:#8fe5cb;font-weight:650;letter-spacing:.12em;font-size:12px}#version{color:#c6d6df}#status{border:1px solid #56868d;border-radius:6px;padding:8px 14px;max-width:100%}#status.warn{border-color:#e6bb76;color:#ffe1b3}
+section{margin-bottom:20px}a{color:#006f66;text-underline-offset:3px}p{margin:6px 0;color:#496374}button,input,select{font:inherit;border:1px solid #c5d4d9;border-radius:7px;background:white;padding:8px 13px;color:inherit}button{cursor:pointer}button:disabled{opacity:.42;cursor:default}#tabs,.filters,#foot,.links{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#tabs{margin:14px 0}#tabs button{padding:10px 15px;font-weight:600}#tabs button[aria-pressed=true]{color:white;background:#006f66;border-color:#006f66}button:hover:enabled{border-color:#008b7b}#search{min-width:220px;flex:1}#module{max-width:100%}
+.card{background:white;border:1px solid #dce5e8;border-radius:10px;overflow:auto}table{width:100%;border-collapse:collapse;min-width:830px;text-align:left}th{background:#e8eff2;color:#435e6c;font-size:13px;font-weight:600}td,th{padding:12px 15px;border-bottom:1px solid #e1eaec;vertical-align:top;overflow-wrap:anywhere}tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#f8fbfb}.num{font:600 14px/1.65 Consolas,monospace;color:#12695e}.small{color:#54717c;font-size:12px}.to{color:#006755;font-weight:600}.from{color:#775334}summary{cursor:pointer;color:#166f72;max-width:430px}details div{white-space:pre-wrap;max-width:520px;max-height:300px;overflow:auto}#foot{justify-content:flex-end;margin-top:12px}#count{margin-right:auto}.links{column-gap:19px;font-size:13px}.links a{white-space:nowrap}h2{font-size:16px;margin:0 0 7px}#totals{background:white;padding:12px 16px;border:1px solid #dce5e8;border-radius:10px}#totals div{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0}#totals strong{min-width:150px}#tip{margin:10px 0 14px}#empty{text-align:center;padding:35px;color:#496374}#view{margin-bottom:0}
+@media(max-width:650px){main{padding:16px}#tabs button{padding:7px 10px}#version{font-size:12px}#totals strong{min-width:110px}}
+</style>
+<header><main><div><div class="brand">KCWIKI　/　数据审阅</div><h1>更新核对</h1><div id="version"></div></div><div id="status"></div></main></header>
+<main>
+<section><h2>模块与修订</h2><div id="totals"></div></section>
+<div id="tabs"></div>
+<div class="filters"><select id="module" aria-label="按模块筛选"></select><input id="search" type="search" placeholder="查编号、名称、字段或依据" aria-label="搜索"><button id="clear">清除筛选</button></div>
+<p id="tip"></p>
+<section class="card" id="view"><table><thead id="head"></thead><tbody id="body"></tbody></table><div id="empty" hidden>没有符合条件的条目</div></section>
+<div id="foot"><span id="count"></span><button id="prev">上一页</button><button id="next">下一页</button></div>
+<p>基线 A 是生成时的页面，本地 B 是程序候选，线上 C 是复核时的页面。只在 C 上应用能安全合并的字段。手动提交前请重新运行 check。</p>
+<div class="links"><a href="changes.tsv">采用清单</a><a href="priority.tsv">优先复核</a><a href="conflicts.tsv">冲突</a><a href="pending.tsv">疑点</a><a href="permissions.tsv">逐件许可</a><a href="manifest.json">修订与校验值</a></div>
+</main>
+<script type="application/json" id="data">/*REVIEW_DATA*/</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const db=JSON.parse($('data').textContent), m=db.manifest;
+function el(tag,str,css){const n=document.createElement(tag);if(str!=null)n.textContent=str;if(css)n.className=css;return n}
+function link(path,text){const a=el('a',text);a.href=path;a.target='_blank';a.rel='noopener';return a}
+$('version').textContent='游戏 '+m.sources.version+'　·　数据 '+m.commit.slice(0,10)+'　·　'+m.generated;
+const stale=Object.keys(m.moved).length>0;
+$('status').textContent=stale?'有新修订，请重新复核':m.local_input?'本地回放 · 未实时复核':'已复核线上版本 · 未提交';
+if(stale||m.local_input)$('status').className='warn';
+$('module').append(new Option('全部模块',''));
+for(const [n,s] of Object.entries(m.modules)){
+ $('module').append(new Option(n,n));
+ if(!(s.edited_rows||s.conflict_rows||s.base!==s.live)) continue;
+ const line=el('div');line.append(el('strong',n),link('https://zh.kcwiki.cn/index.php?oldid='+s.live,'修订 '+s.live),
+ el('span','调整 '+s.edited_rows+' 条　冲突 '+s.conflict_rows+' 条','small'));
+ if(m.included.includes(n))line.append(link('updated/'+n+'.lua','查看 Lua'));
+ if(s.edited_rows)line.append(link('diff/'+n+'.diff','逐行差异'));
+ $('totals').append(line)
+}
+if(!$('totals').childElementCount)$('totals').textContent='本轮核对未发现变动。';
+const headings=['模块','编号及名称','字段','线上 C','合并后','依据'];
+const tabs={
+ '采用':[headings,'只列相对线上 C 的增量。冲突模块暂不收录到 updated。'],
+ '优先复核':[headings,'上一批在这些字段或关联组出现过冲突。新基线已重算，仍建议提交前逐项查看。'],
+ '冲突':[['模块','编号及名称','字段','基线 A','本地 B','线上 C','保留原因'],'冲突字段保留线上值，整份模块暂缓提交。'],
+ '疑点':[['模块','编号及名称','字段','检查时原值','暂缓原因'],'证据不足、来源不一致或表结构有歧义。每一项都沿用原值。'],
+ '线上保留':[['模块','编号及名称','字段','基线 A','线上 C','处理依据'],'只有线上一方改动。注释和表外文本也会按线上原文保留。'],
+ '双方一致':[['模块','编号及名称','字段','基线 A','双方结果','依据'],'双方独立得到同一值，无需再次修改。'],
+ '保护的改造关系':[['模块','编号及名称','原改造前','游戏前驱集合','原因'],'有多个前驱或可回到初始形态，不依据遍历顺序纠正。'],
+ '逐件许可':[['模块','编号及名称','变化','装备','原分组 / 最低★','新分组 / 最低★'],'按单件装备展开增设许可。星级 0 表示没有额外星级门槛。']
+};
+const rows=Object.fromEntries(Object.keys(tabs).map(x=>[x,[]]));
+for(const x of db.changes){
+ const common=[x.module,x.code+' '+x.name,x.field];
+ const cells=x.action==='采用'?[x.live,x.final]:x.action==='冲突'?[x.base,x.local,x.live]:[x.base,x.live];
+ rows[x.action].push([...common,...cells,x.reason]);if(x.priority)rows['优先复核'].push([...common,...cells,x.reason])
+}
+for(const x of db.pending)rows['疑点'].push([x.module,x.code+' '+(x.name||''),x.field,JSON.stringify(x.old)??'—',x.reason]);
+for(const x of db.protected)rows['保护的改造关系'].push(['舰娘数据',x.code+' '+x.name,x.old,x.parents.join('、'),x.reason]);
+for(const r of db.permissions)rows['逐件许可'].push(['舰娘装备格数据',r[0]+' '+r[1],r[2],r[3]+' '+r[4],r[5]?r[5]+' / '+r[6]:'—',r[7]?r[7]+' / '+r[8]:'—']);
+let selected=m.actions['采用']?'采用':m.actions['冲突']?'冲突':'疑点',page=0;
+const size=40;
+function draw(){
+ const [headers,tip]=tabs[selected];$('tip').textContent=tip;
+ for(const btn of $('tabs').children)btn.setAttribute('aria-pressed',String(btn.dataset.key===selected));
+ const term=$('search').value.toLowerCase().trim(),mod=$('module').value;
+ const found=rows[selected].filter(r=>(!mod||mod===r[0])&&(!term||r.join(' ').toLowerCase().includes(term)));
+ const offset=page*size;
+ const hr=el('tr');for(const h of headers)hr.append(el('th',h));$('head').replaceChildren(hr);
+ const frag=document.createDocumentFragment();
+ for(const row of found.slice(offset,offset+size)){
+  const tr=el('tr');
+  row.forEach((value,i)=>{
+   const str=String(value),td=el('td',null,i===1?'num':i===0?'small':headers[i]==='合并后'?'to':headers[i]==='线上 C'?'from':'');
+   if(str.length>112){const d=el('details');d.append(el('summary',str.slice(0,70)+'…'),el('div',str));td.append(d)}
+   else td.textContent=str;
+   tr.append(td)
+  });frag.append(tr)
+ }
+ $('body').replaceChildren(frag);$('empty').hidden=found.length!==0;
+ $('count').textContent=found.length?('共 '+found.length+' 项　·　显示 '+(offset+1)+'–'+Math.min(offset+size,found.length)):'0 项';
+ $('prev').disabled=!page;$('next').disabled=offset+size>=found.length
+}
+function reset(){page=0;draw()}
+for(const k of Object.keys(tabs)){const b=el('button',k+'  '+rows[k].length);b.dataset.key=k;b.onclick=()=>{selected=k;reset()};$('tabs').append(b)}
+$('module').onchange=reset;$('search').oninput=reset;$('clear').onclick=()=>{$('module').value='';$('search').value='';reset()};
+for(const [key,n] of [['prev',-1],['next',1]])$(key).onclick=()=>{page+=n;draw();$('tabs').scrollIntoView()};
+draw();
+</script>
+</html>

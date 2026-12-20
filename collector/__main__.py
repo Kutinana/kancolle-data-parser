@@ -142,6 +142,8 @@ def main():
         export(DEFAULT, Path('local'))
     elif args.command == 'verify':
         check(audit(DEFAULT), 'Missing dataset')
+        from .equipment import read_recent
+        read_recent(DEFAULT, read(DEFAULT, 'poi_cursors', {}))
     elif args.command == 'equipment':
         from .equipment import update
         check(audit(DEFAULT), 'Missing dataset')
