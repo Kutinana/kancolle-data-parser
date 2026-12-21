@@ -27,6 +27,12 @@ def summary(manifest, env):
         f"历史冲突对应的优先复核字段有 {manifest['priority']} 处。",
         '',
     ]
+    if manifest.get('cards'):
+        c = manifest['cards']
+        rows += [f"官方卡面核对 {sum(c.values())} 件，基线吻合 {c.get('原值吻合', 0)} 件，"
+                 f"星数候选 {c.get('生成候选', 0)} 件。明细见 `verified.tsv`。", '']
+    if manifest.get('categories'):
+        rows += ['疑点分类　' + '，'.join(f'{k} {v}' for k,v in manifest['categories'].items()), '']
     if manifest['moved']:
         rows += ['**核对期间有新的线上修订，本次不提供 Lua。请重新复核。**', '']
     if not manifest.get('client_rules', True):

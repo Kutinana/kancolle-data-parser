@@ -12,7 +12,7 @@ from . import parser as ship
 from . import wiki_supplement_parser as w
 from .kcwiki_corrections import RemodelFacts, correct_series
 from .kcwiki_merge import Document, TABLES
-from .kcwiki_improvements import DAYS, status_evidence
+from . import kcwiki_proofs as proof
 
 
 class Generator:
@@ -31,11 +31,16 @@ class Generator:
         self.deep_items = {str(v['api_id']): v for v in api['api_mst_slotitem'] if v.get('api_sortno') == 0}
         self.issues = []
         self.protected = []
+        self.findings = []
 
     def issue(self, code, path, value, reason, category='疑点'):
-        self.issues.append(
-            dict(module=self.module, code=code, field=path, old=value, reason=reason, kind=category)
-        )
+        self.issues.append(dict(module=self.module, code=code, field=path, old=value,
+                                reason=reason, kind=category, category=proof.classify(self.module, path)))
+
+    def confirm(self, code, path, old, value, reason, source=''):
+        self.findings.append(dict(module=self.module, code=code, field=path, old=old,
+                                  value=value, reason=reason, source=source,
+                                  category=proof.classify(self.module, path)))
 
     def ships(self, old):
         api, fallback = ship.apply_origin_remodel_fallback(self.api, old)
@@ -138,6 +143,8 @@ class Generator:
                     item['装备适用'] = old[k]['装备适用']
                 else:
                     item.pop('装备适用', None)
+        freq = Counter(names.values())
+        helpers = {i: n for i, n in names.items() if n and freq[n] == 1}
         for k, item in result.items():
             sid = item['ID']
             raw = self.items.get(sid)
@@ -146,11 +153,7 @@ class Generator:
                 if k in old:
                     result[k] = old[k]
                 continue
-            rare = item.get('稀有度', '')
-            if type(rare) is str and rare.strip() != '☆' * (raw['api_rare'] + 1):
-                self.issue(
-                    k, '稀有度', rare, f"api_rare={raw['api_rare']}，客户端显示名称，未证明卡面星数可直接换算"
-                )
+            proof.assess_card(self, k, old.get(k, {}), item, raw)
             if not item.get('状态', {}).get('开发') and sid in self.snap.development:
                 count = sum(self.snap.development[sid].values())
                 self.issue(
@@ -162,40 +165,7 @@ class Generator:
             recipes = self.snap.recipes.get(sid, {})
             if not recipes:
                 continue
-            branches = [
-                v for field, v in item.items() if re.fullmatch(r'装备改修\d*', field) and isinstance(v, dict)
-            ]
-            if not branches:
-                reason = (
-                    '仅有部分星级的消耗，不能生成完整表'
-                    if status_evidence(recipes).get('改修')
-                    else '没有足够的普通改修消耗记录'
-                )
-                self.issue(k, '装备改修', None, reason + '，配方 ' + '、'.join(recipes))
-            targets = {
-                (int(dst['装备']), dst.get('等级'))
-                for br in branches
-                if isinstance(dst := br.get('更新装备'), dict) and str(dst.get('装备')).isdigit()
-            }
-            extras = sorted({tuple(u) for rec in recipes.values() for u in rec.get('upgrades', [])} - targets)
-            if extras:
-                self.issue(k, '更新装备', sorted(targets), f'实测还出现过 {extras}，分支或星级不能唯一匹配')
-            if len(branches) == 1:
-                for day, helpers in branches[0].get('日期', {}).items():
-                    if day not in DAYS or helpers not in (['×'], ['?']):
-                        continue
-                    possible = {
-                        h
-                        for rec in recipes.values()
-                        for h in rec.get('days', {}).get(str(DAYS.index(day)), [])
-                    }
-                    if possible:
-                        self.issue(
-                            k,
-                            '改修.星期' + day,
-                            helpers,
-                            f'历史二号舰 ID {sorted(possible)}，缺近期双重证据或多个星级',
-                        )
+            proof.review_recipes(self, k, item, recipes, helpers)
         self.labels = w.SlotLabels(
             {v['ID']: v['中文名'] for v in result.values() if v.get('中文名')}, self.items
         )
@@ -213,7 +183,13 @@ class Generator:
                 self.issue(code, '形态', None, '无可安全构造的完整装备格记录')
                 continue
             if row.get('名称') != s['中文名']:
-                self.issue(code, '名称', row.get('名称'), f"舰娘表使用 {s['中文名']}，译名差异保留")
+                name = row.get('名称')
+                original = self.raw.get(sid, {}).get('api_name')
+                if original and proof.normalized(name) == proof.normalized(original):
+                    self.confirm(code, '名称', name, name,
+                                 f'游戏 ID {sid} 的 api_name 为 {original}，原名匹配。中文译名属于编辑选择')
+                else:
+                    self.issue(code, '名称', name, f"舰娘表使用 {s['中文名']}，译名差异保留")
             if not s['装备']['格数']:
                 continue
             output = {}
@@ -256,8 +232,15 @@ class Generator:
             result = w.update_classes(old, self.book, self.raw)
             assigned = Counter(i for ids in result.values() for i in ids)
             for i, k in self.codes.items():
+                ctype = self.raw.get(i, {}).get('api_ctype')
                 if assigned[i] != 1:
-                    self.issue(k, '舰级分组', assigned[i], '不能唯一确定显示分组')
+                    labels = [g for g, ids in old.items()
+                              if any(self.raw.get(t, {}).get('api_ctype') == ctype for t in ids)]
+                    self.issue(k, '舰级分组', assigned[i],
+                               f'api_ctype={ctype}，无法唯一对应现有分组 {labels}')
+                elif not any(i in ids for ids in old.values()):
+                    label = next(g for g, ids in result.items() if i in ids)
+                    self.confirm(k, '舰级分组', 0, label, f'游戏 ID {i}，api_ctype={ctype}，对应分组 {label}')
             return result
         if module == '舰娘装备格数据':
             return self.slot_rows(old)
@@ -265,12 +248,12 @@ class Generator:
             result = abyss.merge_incrementally(old, self.deep)
             for k, v in self.deep.items():
                 if result[k]['装备']['格数'] != v['api_slot_num']:
-                    self.issue(
-                        k,
-                        '装备.格数',
-                        result[k]['装备']['格数'],
-                        f"主表为 {v['api_slot_num']}，不裁剪敌方实装",
-                    )
+                    url, reason = proof.extra_slots(k, v, result[k])
+                    count = result[k]['装备']['格数']
+                    if url:
+                        self.confirm(k, '装备.格数', count, count, reason, url)
+                    else:
+                        self.issue(k, '装备.格数', count, reason)
                 if result[k]['属性']['速力'] != abyss.SPEED_MAP.get(v['api_soku']):
                     self.issue(k, '属性.速力', result[k]['属性']['速力'], '名称或速力语义无法确认')
             return result
@@ -281,6 +264,10 @@ class Generator:
                 if result.get(k, {}).get('日文名', '').strip() != rec['api_name'].strip():
                     self.issue(k, '日文名', result.get(k, {}).get('日文名'), '历史编号与主表名称不符')
                     continue
+                prior = old.get(k, {}).get('稀有度')
+                if prior != result[k].get('稀有度') and rec.get('api_rare') == 0:
+                    self.confirm(k, '稀有度', prior, 0,
+                                 f'api_mst_slotitem ID {eid}，原日文名和类型均匹配，数值型 api_rare 明确为 0')
                 for field, attr in (*enemy.STAT_FIELDS, ('api_rare', '稀有度')):
                     if rec.get(field) == 0 and result[k].get(attr):
                         self.issue(k, attr, result[k][attr], f'{field} 为零，未证明实战属性为零')
@@ -306,7 +293,8 @@ class Generator:
                     )
             for k in doc.locked:
                 if k in before:
-                    proposed[k] = before[k]
+                    stars = proposed.get(k, {}).get('稀有度') if k in doc.stars_only else None
+                    proposed[k] = before[k] if not stars else dict(before[k], 稀有度=stars)
             if doc.rows != before:
                 raise ValueError(f'{module} 生成过程修改了原始数据')
             data = doc.render(proposed)

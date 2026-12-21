@@ -45,6 +45,7 @@ class Snapshot:
     development: dict
     families: dict = dataclass_field(default_factory=dict)
     recent_pairs: frozenset = frozenset()
+    list_end: int = 0
 
     def observed_stats(self):
         """Only promote substantiated endpoints. A unique zero is meaningful."""

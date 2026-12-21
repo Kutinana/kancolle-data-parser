@@ -2,6 +2,7 @@
 
 from collections import Counter
 from .kcwiki_improvements import update_equipment
+from .kcwiki_proofs import apply_card
 import re
 from .equipment_compatibility import (
     EquipmentFitDataError,
@@ -225,12 +226,10 @@ def update_and_merge_equip(lua_data, json_equip, api_data=None, ship_cn_names=No
             'api_type', existing.get('类别', [0, 0, 0, 0, 0])
         )
 
-        # 5. 稀有度
-        if '稀有度' in existing and existing['稀有度']:
-            item['稀有度'] = existing['稀有度']
-        else:
-            api_rare = observed.get('rarity', json_s.get('api_rare', 0))
-            item['稀有度'] = "☆" * (api_rare + 1)
+        # The API rarity and the number of stars actually printed are separate.
+        stars = apply_card(eq_key, existing or item, json_s, observed)
+        if stars is not None or '稀有度' in existing:
+            item['稀有度'] = stars
 
         # 6. 状态
         if '状态' in existing:

@@ -19,7 +19,7 @@ section{margin-bottom:20px}a{color:#006f66;text-underline-offset:3px}p{margin:6p
 <section class="card" id="view"><table><thead id="head"></thead><tbody id="body"></tbody></table><div id="empty" hidden>没有符合条件的条目</div></section>
 <div id="foot"><span id="count"></span><button id="prev">上一页</button><button id="next">下一页</button></div>
 <p>基线 A 是生成时的页面，本地 B 是程序候选，线上 C 是复核时的页面。只在 C 上应用能安全合并的字段。手动提交前请重新运行 check。</p>
-<div class="links"><a href="changes.tsv">采用清单</a><a href="priority.tsv">优先复核</a><a href="conflicts.tsv">冲突</a><a href="pending.tsv">疑点</a><a href="permissions.tsv">逐件许可</a><a href="manifest.json">修订与校验值</a></div>
+<div class="links"><a href="changes.tsv">采用清单</a><a href="verified.tsv">一手核验</a><a href="priority.tsv">优先复核</a><a href="conflicts.tsv">冲突</a><a href="pending.tsv">疑点</a><a href="permissions.tsv">逐件许可</a><a href="manifest.json">修订与校验值</a></div>
 </main>
 <script type="application/json" id="data">/*REVIEW_DATA*/</script>
 <script>
@@ -48,7 +48,8 @@ const tabs={
  '采用':[headings,'只列相对线上 C 的增量。冲突模块暂不收录到 updated。'],
  '优先复核':[headings,'上一批在这些字段或关联组出现过冲突。新基线已重算，仍建议提交前逐项查看。'],
  '冲突':[['模块','编号及名称','字段','基线 A','本地 B','线上 C','保留原因'],'冲突字段保留线上值，整份模块暂缓提交。'],
- '疑点':[['模块','编号及名称','字段','检查时原值','暂缓原因'],'证据不足、来源不一致或表结构有歧义。每一项都沿用原值。'],
+ '一手核验':[['模块','编号及名称','分类及字段','基线 A','证据值 B','核对结果与来源'],'按基线核验装备卡面、改修、舰级、原名和实装。此表含原值吻合项，是否应改请看三方合并结论。'],
+ '疑点':[['模块','编号及名称','分类及字段','检查时原值','暂缓原因'],'证据不足、来源不一致或表结构有歧义。每一项都沿用原值。'],
  '线上保留':[['模块','编号及名称','字段','基线 A','线上 C','处理依据'],'只有线上一方改动。注释和表外文本也会按线上原文保留。'],
  '双方一致':[['模块','编号及名称','字段','基线 A','双方结果','依据'],'双方独立得到同一值，无需再次修改。'],
  '保护的改造关系':[['模块','编号及名称','原改造前','游戏前驱集合','原因'],'有多个前驱或可回到初始形态，不依据遍历顺序纠正。'],
@@ -60,7 +61,9 @@ for(const x of db.changes){
  const cells=x.action==='采用'?[x.live,x.final]:x.action==='冲突'?[x.base,x.local,x.live]:[x.base,x.live];
  rows[x.action].push([...common,...cells,x.reason]);if(x.priority)rows['优先复核'].push([...common,...cells,x.reason])
 }
-for(const x of db.pending)rows['疑点'].push([x.module,x.code+' '+(x.name||''),x.field,JSON.stringify(x.old)??'—',x.reason]);
+const display=v=>typeof v==='string'?v:(JSON.stringify(v)??'—');
+for(const x of db.verified||[])rows['一手核验'].push([x.module,x.code+' '+x.name,x.category+' · '+x.field,display(x.old),display(x.value),x.result+' · '+x.reason+' '+x.source]);
+for(const x of db.pending)rows['疑点'].push([x.module,x.code+' '+(x.name||''),x.category+' · '+x.field,JSON.stringify(x.old)??'—',x.reason]);
 for(const x of db.protected)rows['保护的改造关系'].push(['舰娘数据',x.code+' '+x.name,x.old,x.parents.join('、'),x.reason]);
 for(const r of db.permissions)rows['逐件许可'].push(['舰娘装备格数据',r[0]+' '+r[1],r[2],r[3]+' '+r[4],r[5]?r[5]+' / '+r[6]:'—',r[7]?r[7]+' / '+r[8]:'—']);
 let selected=m.actions['采用']?'采用':m.actions['冲突']?'冲突':'疑点',page=0;
@@ -79,6 +82,10 @@ function draw(){
    const str=String(value),td=el('td',null,i===1?'num':i===0?'small':headers[i]==='合并后'?'to':headers[i]==='线上 C'?'from':'');
    if(str.length>112){const d=el('details');d.append(el('summary',str.slice(0,70)+'…'),el('div',str));td.append(d)}
    else td.textContent=str;
+   if(selected==='一手核验' && i===5){
+    const src=str.split(' ').pop();
+    if(/^https:\/\/(?:w12p\.kancolle-server\.com|tsunkit\.net|api\.poi\.moe)\//.test(src))td.append(' ',link(src,'查看来源'))
+   }
    tr.append(td)
   });frag.append(tr)
  }

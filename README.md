@@ -17,9 +17,9 @@
 | [pending.json](data/pending.json) | 尚缺观测、存在冲突或有多个解的项目。候选集不写入数值字段 |
 | [series.json](data/series.json) | 从有实测 Lv.1 记录的形态跟踪改造路径，loop_to 标记可逆改造。base_lvl 是沿当前路径到达该形态的最低等级 |
 | [remodel.json](data/remodel.json) | 以改造前 ID 为键。to 指向改造后形态。materials 是主数据的额外资源，client 是脚本明确识别到的开发资材、高速建造材及特殊消耗。保留游戏 getter 名称，未列出的特殊条件不能据此认定为零 |
-| [items.json](data/items.json) | 游戏装备参数、五维类型、稀有、解体和航空队配置信息。hit、evasion 直接保留 api_houm、api_houk 的数值，局战等类别有特殊含义 |
+| [items.json](data/items.json) | 游戏装备参数、五维类型、解体和航空队配置信息。`rarity` 原样记录 api_rare，`card.stars` 为官方卡面实际星数。hit、evasion 直接保留 api_houm、api_houk 的数值，局战等类别有特殊含义 |
 | [equipment_rules.json](data/equipment_rules.json) | 舰种、单舰、增设格及星级的主数据规则。还需结合客户端格位特例才能计算最终可装备性 |
-| [improvements.json](data/improvements.json) | 装备 ID → 配方 ID → 实测事实。days 按日本时间星期日 0 到星期六 6 列出二号舰 ID，0 代表二号位为空。costs 的每种消耗独立附带 seen，按二号舰 → 星期 → 实测改修星数索引。upgrades 存放实际更新后的装备 ID 和星数 |
+| [improvements.json](data/improvements.json) | 装备 ID → 配方 ID → 实测事实。days 按日本时间星期日 0 到星期六 6 列出二号舰 ID，0 代表二号位为空。costs 的每种消耗独立附带 seen，按二号舰 → 星期 → 实测改修星数索引。upgrades 存放实际更新后的装备 ID 和星数。lists 按「星期/二号舰」保存工厂列表首次观测、末次观测、末次上报的 Unix 毫秒值和累计次数 |
 | [development.json](data/development.json) | 按公开月档汇总的开发成功数和原档哈希。首次取近期三档，后续追加新档。历史成功记录不能证明今天仍可开发 |
 | [manifest.json](data/manifest.json) | 游戏版本、客户端文件时间、start2 固定提交、输入和产物 SHA-256。时间为 UTC Unix 秒。装备改修另有 [增量同步位置](data/poi_cursors.json)，单位为毫秒 |
 
@@ -53,7 +53,7 @@ for k in ("asw", "los", "evasion"):
 
 打开 [kcwiki review](https://github.com/Kutinana/kancolle-data-parser/actions/workflows/kcwiki.yml) 手动发起，或在 [Collect game data](https://github.com/Kutinana/kancolle-data-parser/actions/workflows/collect.yml) 的采集运行页查看自动报告。定时采集仅在发布了数据变化时生成新报告。推送到 main 的程序改动也会跑一次，纯文档和 data 目录的推送除外。报告任务使用本次采集实际发布的提交。
 
-在 Actions 运行摘要中下载 **kcwiki-review**，解压后打开 `index.html`。可以按模块、编号、舰名、字段或依据搜索。`updated/` 只放有差异且通过冲突检查的完整 Lua 模块。`diff/` 以本次复核时的线上原文为起点。未能确定的字段保留现值，另列在 `pending.tsv`。历史冲突在新候选里再次出现的部分见 `priority.tsv`。上批回放在 `replay/`，不用于本次提交。
+在 Actions 运行摘要中下载 **kcwiki-review**，解压后打开 `index.html`。可以按模块、编号、舰名、字段或依据搜索。`updated/` 只放有差异且通过冲突检查的完整 Lua 模块。`diff/` 以本次复核时的线上原文为起点。未能确定的字段保留现值，按原因列在 `pending.tsv`。新增的一手核验明细 `verified.tsv` 也列出原值吻合项，基线核验结果与最终三方合并分开统计。历史冲突在新候选里再次出现的部分见 `priority.tsv`。上批回放在 `replay/`，不用于本次提交。
 
 在 **Run workflow** 选择 main 和运行模式。
 
@@ -68,7 +68,12 @@ for k in ("asw", "los", "evasion"):
 
 - 只有程序改时采用 B，只有线上改时保留 C，双方结果相同无需重复编辑。同一字段出现不同值、删除与修改碰撞、关联字段冲突时沿用 C，整份模块暂不打包。若复核期间页面再次变化，暂缓全部 Lua。手动提交前请确认页面修订号与报告一致。
 - 游戏主表的直接参数优先。无前驱且有 Lv.1 实测的起点和唯一前驱的非起点可纠正改造前。多前驱或可回到初始形态的记录列入 `protected.tsv`。成长下界须有唯一解，只有旧版观测的差异保留待核。
-- 装备改修按目标、星级覆盖及消耗一致性判断。星期还要求同一装备、配方、星期、二号舰在可用性和普通改修消耗两类记录里各有近 14 天的证据。窗口以各自的采集游标为准。`data/recent_improvements.json` 仅保留这四个编号对应的两类最新时间，0 表示窗口内缺该类证据，未记录玩家 ID。
+- 用游戏客户端的 SlotLoader 路径读取 390 × 390 装备卡。按左下红带金色图形的数量、位置、大小和填充比例核对星数，不用 api_rare 算星数。卡面文件、版本、装备身份和稀有度相同则复用记录。首次核对共 585 张，581 张能直接识别。110、388、389、504 的图案与星重叠，人工读图结果仅绑定到该 ID 和原图 SHA-256。只发布星数和校验信息，未知版式暂缓。敌装备模块使用数值型 api_rare，零稀有度与未确认的零战斗参数分开处理。
+- 工厂改修按目标、星级覆盖及消耗一致性判断。只有实测更新或部分星级时，列出二号舰、材料和价格，保留没有完整消耗阶段的原表。可开发性仅有过往月档时保留原值。
+- 改修星期依据 [poi 上报器](https://github.com/poooi/plugin-report/blob/7d2eb062830901cbc008865a1fb8e163381a3924/src/reporters/remodel-recipe.ts) 的游戏工厂列表和明细。原有双重证据路径核对同一装备、配方、星期、二号舰的近 14 天开放和普通消耗，并验证多星级。新增规则只补 × 或 ?，按日本时间检查列表首末观测，末次上报在 14 天内，末次观测避开换日前后三分钟，时钟偏差不超过三分钟。至少两次观测，首末相隔一小时以上或另有近期同日普通消耗。只补确切观测形态。累计次数不等于独立玩家数。
+- 二号舰 ID 0 表示空位。填 〇 要求空位近期有列表与明细、累计至少两个普通星级，同一条件有至少 30 个二号位编号及至少三个舰种的实际双重正例。其含义是无需指定二号舰，未逐艘穷举。时间窗以各主题的采集游标为准。只保留按配方汇总的事实。
+- [敌方实装样本](review/enemy_slots.json) 来自 KCNav 玩家战斗回包及编成汇总，记录了请求地址、时期、样本数和敌方装备数组。比对游戏 ID、名称、历史装备编号及全序列。末格有实装可以确认应保留的格数下限，空位不能证明最大格数。样本不证明搭载量，也不推算未观测装备。
+- ShipClass 复用已存在且唯一映射的 api_ctype 显示组。同一类别分多个子组时保留无法归类的原值。装备格名称能与官方原名核对时保留原文。装备的重复备注或重复无数量列仍列为疑点，整行其余字段只允许独立修改唯一的卡面星数字面量。
 - 静态提取逐格例外，核对装备选择方法的结构。没有对应版本的官方客户端或选择代码发生不认识的变化时，暂缓装备适用与装备格，其余模块继续。不会执行游戏脚本或下载的 Lua。
 - **kcwiki-state** 是供程序复核的快照，包含公开模块基线、原候选及证据摘要。它和报告均保留 30 天。复核只从本仓库 main 成功运行的受信工作流恢复状态，校验压缩包摘要、允许的文件名与内容哈希。过期后请生成新批次。复核本身没有创建新基线。
 - 阅读 HTML、TSV 和 JSON 时请区分按字段统计的变更和按装备 ID 展开的增设许可。候选 Lua 沿用 [kcwiki](https://zh.kcwiki.cn/) 原文，模块来源和具体修订链接见报告。

@@ -12,6 +12,7 @@ from collections import Counter
 from .kcwiki_merge import TABLES, MISSING, Document, merge
 from .kcwiki_source import save_json
 from . import wiki_supplement_parser as w
+from .kcwiki_proofs import classify
 
 
 def digest(body):
@@ -184,6 +185,8 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
     ready.mkdir()
     diffs.mkdir()
     names = meta.get('names', {})
+    proofs = {(f['module'], f['code'], f['field']): f['reason'] for f in meta.get('findings', [])}
+
     labels = None
     dependent = set()
     for module in TABLES:
@@ -195,6 +198,9 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
         a = c if orig == now else Document(module, orig)
         b = a if edit == orig else c if edit == now else Document(module, edit)
         locked = a.locked.keys() | b.locked.keys() | c.locked.keys()
+        stars_only = {k for k in locked if all(
+            k not in doc.locked or k in doc.stars_only for doc in (a, b, c)
+        )}
         for key in sorted(locked):
             note = c.locked.get(key) or a.locked.get(key) or b.locked.get(key)
             pending.append(
@@ -204,7 +210,8 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
                     field='Lua 结构',
                     old=None,
                     kind='疑点',
-                    reason=note + '，整条保留线上代码',
+                    reason=note + ('，只允许单独核对唯一的稀有度字段，保留其余源码'
+                                   if key in stars_only else '，整条保留线上代码'),
                 )
             )
         frozen = set()
@@ -222,7 +229,7 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
         elif module == '舰娘装备数据改':
             # Avoid reinterpreting one simultaneous change as two different IDs.
             frozen = {k for k in b.rows if k in c.rows and b.rows[k].get('ID') != c.rows[k].get('ID')}
-        result, edits = merge(module, a.rows, b.rows, c.rows, locked, freeze=frozen)
+        result, edits = merge(module, a.rows, b.rows, c.rows, locked, freeze=frozen, stars_only=stars_only)
         if module == '舰娘数据':
             dependent |= {e.path[0] for e in edits if e.action == '冲突'}
         if module == '舰娘装备数据改':
@@ -245,6 +252,15 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
             why = e.note or (
                 '只有线上修改，保留最新值' if e.action == '线上保留' else explain(module, e.path, entry, meta)
             )
+            if e.action in ('采用', '双方一致'):
+                name_key = column(module, e.path)
+                if len(e.path) == 4 and e.path[1:3] == ('装备改修', '日期'):
+                    name_key = '改修.星期' + e.path[3]
+                if module == 'ShipClass' and isinstance(e.proposed, list):
+                    added = set(e.proposed) - set(e.base if isinstance(e.base, list) else ())
+                    why = '。'.join(f['reason'] for f in meta.get('findings', [])
+                                   if f['module'] == module and meta.get('ids', {}).get(f['code']) in added) or why
+                why = proofs.get((module, key, name_key), why)
             changes.append(
                 dict(
                     module=module,
@@ -289,6 +305,7 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
         del a, b, c
     pending.sort(key=lambda x: (x['module'], str(x['code']), x['field']))
     for key in pending:
+        key.setdefault('category', classify(key['module'], key['field']))
         key.setdefault('name', meta.get('display', {}).get(key['module'], {}).get(str(key['code']), ''))
     return changes, pending, rules, summary
 
@@ -297,6 +314,17 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
     from datetime import datetime, timezone
 
     counts = Counter(x['action'] for x in changes)
+    verified = sorted(meta.get('findings', []), key=lambda x: (x['module'], x['code'], x['field']))
+    for f in verified:
+        f['name'] = meta.get('display', {}).get(f['module'], {}).get(f['code'], '')
+        f['result'] = '原值吻合' if f['old'] == f['value'] else '生成候选'
+    for x in pending:
+        x.setdefault('category', classify(x['module'], x['field']))
+    as_tsv(folder / 'verified.tsv',
+           ['分类', '模块', '编号', '名称', '字段', '基线核验', '原值 A', '证据值 B', '依据', '来源'],
+           ([x['category'], x['module'], x['code'], x.get('name', ''), x['field'], x['result'],
+             show(x['old']), show(x['value']), x['reason'], x['source']] for x in verified))
+
     fields = ['模块', '编号', '名称', '字段', '结论', '基线 A', '本地 B', '线上 C', '合并后', '依据']
 
     def vals(row):
@@ -315,9 +343,9 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
         as_tsv(folder / (filename + '.tsv'), fields, (vals(x) for x in changes if x['action'] in actions))
     as_tsv(
         folder / 'pending.tsv',
-        ['模块', '编号', '名称', '字段', '检查时原值', '暂缓原因'],
+        ['模块', '编号', '名称', '字段', '检查时原值', '暂缓原因', '分类'],
         (
-            [x['module'], x['code'], x.get('name', ''), x['field'], show(x['old']), x['reason']]
+            [x['module'], x['code'], x.get('name', ''), x['field'], show(x['old']), x['reason'], x['category']]
             for x in pending
         ),
     )
@@ -345,6 +373,8 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
         checked=meta['verified'],
         protected=len(meta['protected']),
         pending=len(pending),
+        categories=dict(Counter(x['category'] for x in pending)),
+        cards=dict(Counter(x['result'] for x in verified if x['category'] == '卡面星数')),
         moved=drift,
         actions=dict(counts),
         permissions=permissions_count,
@@ -358,6 +388,7 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
             manifest=manifest,
             changes=changes,
             pending=pending,
+            verified=verified,
             protected=meta['protected'],
             permissions=rules,
         ),
@@ -379,13 +410,20 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
         '',
         f"可采用 {counts['采用']} 项，冲突 {counts['冲突']} 项，线上独有 {counts['线上保留']} 项，双方一致 {counts['双方一致']} 项。另有 {len(pending)} 条疑点和 {len(meta['protected'])} 个受保护的改造前字段。",
         '',
-        '[打开可筛选报告](index.html) · [优先复核](priority.tsv) · [采用](changes.tsv) · [冲突](conflicts.tsv) · [疑点](pending.tsv) · [保留与一致](retained.tsv) · [多前驱或回转](protected.tsv) · [逐件许可](permissions.tsv)',
+        '[打开可筛选报告](index.html) · [一手核验](verified.tsv) · [优先复核](priority.tsv) · [采用](changes.tsv) · [冲突](conflicts.tsv) · [疑点](pending.tsv) · [保留与一致](retained.tsv) · [多前驱或回转](protected.tsv) · [逐件许可](permissions.tsv)',
         '',
         '每行以一处字段为单位。固定属性的上下界分别比较，存在关联的成组列表整体核对。同一字段双方不同或关联修改有风险时保留线上值。冲突模块不放入 updated。',
         '',
         '|模块|基线修订 A|线上修订 C|改动条目|采用字段|冲突字段|可审阅文件|',
         '|---|---:|---:|---:|---:|---:|---|',
     ]
+    if verified or pending:
+        rows[7:7] = [
+            '一手核验清单对比基线与证据。实际采用和冲突请以本次三方合并结果为准。',
+            '',
+            '待核分类　' + '，'.join(f'{k} {v}' for k, v in manifest['categories'].items()),
+            '',
+        ]
     if priority:
         rows[4:4] = [
             f"**优先复核**　{manifest['priority_rows']} 个条目的 {len(priority)} 处变动曾涉及上批冲突。本轮已用最新修订重新计算，详细见 [优先清单](priority.tsv)。",
@@ -404,7 +442,7 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
         '',
         '先看冲突和疑点，再按模块核对候选。基线 A 为生成时的线上表，本地 B 是纠错后的候选，线上 C 为复核时重新读取的页面。合并结果在 C 的原文上改动已确认字段，保留其余文本。若页面又有修订，重新执行 check。',
         '',
-        f"改造前可唯一判定 {meta['verified']} 个形态。多个前驱和有返回边的起始形态保留原字段。装备星期要求同一配方、星期与二号舰近期同时有开放及消耗记录。时间档缺失时不自动填星期。",
+        f"改造前可唯一判定 {meta['verified']} 个形态。多个前驱和有返回边的起始形态保留原字段。改修星期仅凭带时间的工厂列表及消耗观测核对。空位、跨日、指定形态分别判断，详见核验清单。",
         '',
         '### 本轮示例',
         '',
@@ -453,6 +491,7 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
             'manifest.json',
             'review.json',
             'index.html',
+            'verified.tsv',
             'changes.tsv',
             'conflicts.tsv',
             'pending.tsv',

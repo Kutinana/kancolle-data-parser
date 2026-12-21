@@ -52,6 +52,16 @@ def positive(table, topic, row, items, ships):
     rec = table.setdefault(eid, {}).setdefault(rid, {})
     if topic == 'availability':
         include(rec.setdefault('days', {}).setdefault(str(day), []), helper)
+        # Only the actual workshop list proves a day. Retain the time range
+        # and aggregate count, never a roster, account or individual report.
+        if 'list' in (row.get('sources') or []):
+            key = f'{day}/{helper}'
+            observations = rec.setdefault('lists', {})
+            fields = ('firstClientObservedAt', 'lastClientObservedAt', 'lastReported', 'count')
+            facts = [row.get(k) for k in fields]
+            if all(type(t) is int and t > 0 for t in facts) and facts[0] <= facts[1]:
+                if key not in observations or facts[2] >= observations[key][2]:
+                    observations[key] = facts
         return
     level = natural(row['itemLevel'])
     check(level <= 10, 'Invalid equipment improvement level')
@@ -116,6 +126,8 @@ def refresh_recipes(folder, items, ships):
     for topic in TOPICS:
         count = 0
         start = state.get(topic, 0)
+        if topic == 'availability' and not state.get('dated_lists'):
+            start = 0
         if topic != 'updates' and 'recent_sha256' not in state:
             start = max(0, start - WINDOW)
         for row in changes(topic, start):
@@ -124,6 +136,8 @@ def refresh_recipes(folder, items, ships):
             state[topic] = max(state.get(topic, 0), natural(row['lastReported']))
             count += 1
         check(state.get(topic, 0) > 0, 'Empty initial observation feed')
+        if topic == 'availability' and count:
+            state['dated_lists'] = 1
         print(topic, count, 'facts read', flush=True)
     body = render(dict(sorted(table.items(), key=lambda p: int(p[0]))))
     state['sha256'] = sha(body)

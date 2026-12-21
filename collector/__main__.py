@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import catalog, client, growth, sources
+from . import cards, catalog, client, growth, sources
 from .catalog import check
 from .sources import canonical, sha
 from .storage import read, render, save
@@ -39,9 +39,12 @@ def validate(data, previous, prior_items):
                       f'Unexplained loss of {field} estimate for {sid}')
 
 
-def publish(folder, api, reports, rules, provenance):
+def publish(folder, api, reports, rules, provenance, *, card_client=None):
     data = catalog.build(api, reports, rules, provenance['client_epoch'] * 1000)
-    validate(data, read(folder, 'ships', {}), read(folder, 'items', {}))
+    previous = read(folder, 'items', {})
+    validate(data, read(folder, 'ships', {}), previous)
+    if card_client:
+        cards.annotate(data['items'], api, previous, card_client)
     files = {k: render(data[k]) for k in FILES}
     coverage = dict(ships=len(data['ships']), items=len(data['items']), remodels=len(data['remodel']),
                     level_one_starts=len(data['series']), unresolved_ships=len(data['pending']),
@@ -90,7 +93,7 @@ def live(folder, force=False):
     meta = dict(version=ver, client_epoch=released, client_sha256=sha(js),
                 start2_commit=ref, start2_commit_epoch=commit_time,
                 start2_data_sha256=sha(canonical(api)), poi_epoch=stamp, poi_sha256=sha(body))
-    publish(folder, api, map(json.loads, body.splitlines()), rules, meta)
+    publish(folder, api, map(json.loads, body.splitlines()), rules, meta, card_client=js.decode('utf-8-sig'))
 
 
 def offline(path, output):

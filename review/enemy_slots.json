@@ -1,0 +1,155 @@
+{
+  "1554": {
+    "dates": [
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13"
+    ],
+    "kind": "api_eSlot",
+    "samples": 25,
+    "slots": [
+      1504,
+      1542,
+      1543,
+      -1,
+      -1
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/6-4/edges/11/battles?perPage=25&page=1&start=2026-12-01&end=2026-12-21"
+  },
+  "1579": {
+    "dates": [
+      "2026-12-01",
+      "2026-12-21"
+    ],
+    "kind": "enemycomps",
+    "samples": 38110,
+    "slots": [
+      1547,
+      1548,
+      1549,
+      1549,
+      -1
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/5-2/edges/1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22/enemycomps?start=2026-12-01&end=2026-12-21"
+  },
+  "1614": {
+    "dates": [
+      "2026-12-06",
+      "2026-12-09",
+      "2026-12-11"
+    ],
+    "kind": "api_eSlot",
+    "samples": 3,
+    "slots": [
+      1556,
+      1548,
+      1558,
+      1549,
+      -1
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/6-4/edges/11/battles?perPage=25&page=1&start=2026-12-01&end=2026-12-21"
+  },
+  "1615": {
+    "dates": [
+      "2026-12-05",
+      "2026-12-09",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13"
+    ],
+    "kind": "api_eSlot",
+    "samples": 7,
+    "slots": [
+      1556,
+      1557,
+      1558,
+      1558,
+      -1
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/6-4/edges/11/battles?perPage=25&page=1&start=2026-12-01&end=2026-12-21"
+  },
+  "1616": {
+    "dates": [
+      "2026-12-09",
+      "2026-12-11"
+    ],
+    "kind": "api_eSlot",
+    "samples": 6,
+    "slots": [
+      1547,
+      1548,
+      1549,
+      1549,
+      -1
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/6-4/edges/11/battles?perPage=25&page=1&start=2026-12-01&end=2026-12-21"
+  },
+  "1617": {
+    "dates": [
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11"
+    ],
+    "kind": "api_eSlot",
+    "samples": 5,
+    "slots": [
+      1556,
+      1548,
+      1558,
+      1549,
+      -1
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/6-4/edges/11/battles?perPage=25&page=1&start=2026-12-01&end=2026-12-21"
+  },
+  "1618": {
+    "dates": [
+      "2026-12-06",
+      "2026-12-09",
+      "2026-12-11"
+    ],
+    "kind": "api_eSlot",
+    "samples": 4,
+    "slots": [
+      1556,
+      1557,
+      1558,
+      1558,
+      -1
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/6-4/edges/11/battles?perPage=25&page=1&start=2026-12-01&end=2026-12-21"
+  },
+  "2301": {
+    "dates": [
+      "2025-05-12"
+    ],
+    "kind": "api_eSlot",
+    "samples": 4,
+    "slots": [
+      1565,
+      1565,
+      1637,
+      1617,
+      1619
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/60-5/edges/49/battles?perPage=25&page=1"
+  },
+  "2302": {
+    "dates": [
+      "2025-05-12"
+    ],
+    "kind": "api_eSlot",
+    "samples": 13,
+    "slots": [
+      1565,
+      1653,
+      1637,
+      1617,
+      1619
+    ],
+    "url": "https://tsunkit.net/api/routing/maps/60-5/edges/49/battles?perPage=25&page=1"
+  }
+}

@@ -37,6 +37,7 @@ def inputs(folder, revision, inputs=None):
         if all(times):
             pairs.add((int(eid), rid, int(day), int(helper)))
     snap.recent_pairs = frozenset(pairs)
+    snap.list_end = cursors.get("availability", 0)
     origin = snap.sources
     master = (inputs / 'start2.json').read_bytes() if inputs else sources.get_master(origin['start2_commit'])
     api = sources.master_data(master)
@@ -93,6 +94,7 @@ def prepare(run, revision, dataset, baseline=None, inputs_dir=None, previous=Non
         recipes={k: sorted(v) for k, v in snap.recipes.items()},
         growth=snap.growth,
         issues=g.issues,
+        findings=g.findings,
         protected=g.protected,
         counts=counts,
         verified=len(g.facts.previous),

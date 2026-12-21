@@ -52,7 +52,13 @@ def merge_incrementally(origin, raw_enemy):
                 if item.get(api_field) and type(merged[key].get(lua_field, 0)) is int:
                     merged[key][lua_field] = item[api_field]
             if str(item.get("api_id")) == equip_id:
-                if item.get("api_rare", 0) > 0 and type(merged[key].get("稀有度")) is int:
+                # Numeric enemy rarity is direct metadata. A zero combat
+                # stat, in contrast, is not evidence that a known bonus vanished.
+                rare = item.get('api_rare')
+                if (type(rare) is int and 0 <= rare <= 7
+                        and type(merged[key].get('稀有度')) is int
+                        and (rare or (key == equip_id and merged[key].get('类型') == item.get('api_type')
+                                     and len(item.get('api_type', [])) == 5))):
                     merged[key]["稀有度"] = item["api_rare"]
                 if len(item.get("api_type", [])) == 5 and isinstance(merged[key].get("类型"), list):
                     merged[key]["类型"] = item["api_type"]

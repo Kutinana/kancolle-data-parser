@@ -37,7 +37,7 @@ class Document:
         marker, self.encode = TABLES[module]
         self.lua = LuaTableSource(body.decode('utf-8'), marker)
         tokens = self.lua.tokens
-        self.rows, self.locked = {}, {}
+        self.rows, self.locked, self.stars_only = {}, {}, set()
         locations = {}
         for start, end in self.lua.table[0]:
             key, pos = field_assignment(tokens, start, end)
@@ -50,38 +50,63 @@ class Document:
             try:
                 self.rows[key] = literal(tokens, pos, end)
             except UnsupportedLua as err:
-                self.locked[key] = str(err)
-                # Isolate a duplicate editorial key without evaluating its value.
-                # This partial view is for lookup only. The entire row is locked.
+                unique = key not in self.locked
+                self.locked.setdefault(key, str(err))
                 if tokens[pos].group() == '{':
                     from .equipment_lua_source import table_fields
 
-                    row = {}
-                    for a, b in table_fields(tokens, pos)[0]:
+                    row, repeated = {}, set()
+                    fields, close = table_fields(tokens, pos)
+                    literal_row = close == end - 1
+                    for a, b in fields:
                         try:
                             k, val = field_assignment(tokens, a, b)
-                            if k is not None:
-                                row[k] = literal(tokens, val, b)
+                            if type(k) is not str:
+                                literal_row = False
+                                continue
+                            value = literal(tokens, val, b)
+                            if k in row:
+                                repeated.add(k)
+                                if value != row[k]:
+                                    self.locked[key] = f'Lua 重复键 {k}，两个值不同'
+                                else:
+                                    self.locked[key] = f'Lua 重复键 {k}，两个值相同'
+                            row[k] = value
                         except UnsupportedLua:
-                            pass
+                            literal_row = False
                     self.rows[key] = row
+                    # Duplicate notes stay byte-for-byte unchanged. Only the
+                    # single, independently addressed printed star string can move.
+                    if (module == '舰娘装备数据改' and unique and literal_row
+                            and repeated and repeated <= {'备注', '无数量列'}
+                            and type(row.get('稀有度')) is str and type(row.get('ID')) is int
+                            and key == f"{row['ID']:03d}"):
+                        self.stars_only.add(key)
         if module in ('舰娘数据', '舰娘装备数据改'):
             ids = Counter(v.get('ID') for v in self.rows.values() if isinstance(v, dict))
             for k, v in self.rows.items():
                 sid = v.get('ID') if isinstance(v, dict) else None
                 if type(sid) is not int or sid <= 0 or ids[sid] != 1:
                     self.locked[k] = '游戏 ID 缺失或不唯一'
+                    self.stars_only.discard(k)
         if not self.rows:
             raise UnsupportedLua(f'{module} 主表为空')
 
     def render(self, rows):
-        if any(rows.get(k) != self.rows.get(k) for k in self.locked):
-            raise UnsupportedLua('尝试改写受保护条目')
+        for k in self.locked:
+            if same(rows.get(k), self.rows.get(k)):
+                continue
+            row = rows.get(k)
+            if (k not in self.stars_only or not isinstance(row, dict)
+                    or not isinstance(row.get('稀有度'), str)
+                    or not 1 <= len(row['稀有度']) <= 7 or set(row['稀有度']) != {'☆'}
+                    or not same(row, dict(self.rows[k], 稀有度=row['稀有度']))):
+                raise UnsupportedLua('尝试改写受保护条目')
         if self.rows == rows:
             return self.body
         result = self.lua.render_changes(self.rows, rows, self.encode).encode()
         verify = Document(self.module, result)
-        if verify.rows != rows or verify.locked != self.locked:
+        if verify.rows != rows or verify.locked != self.locked or verify.stars_only != self.stars_only:
             raise UnsupportedLua(f'{self.module} 回读与合并结果不同')
         return result
 
@@ -167,7 +192,7 @@ def group(module, path):
     return None
 
 
-def merge(module, base, proposed, live, locked=(), freeze=()):
+def merge(module, base, proposed, live, locked=(), freeze=(), stars_only=()):
     """Keep live on conflict, preserve deletions and never synthesize an unknown reference."""
     out, all_edits = deepcopy(live), []
     for key in dict.fromkeys([*base, *proposed, *live]):
@@ -179,7 +204,8 @@ def merge(module, base, proposed, live, locked=(), freeze=()):
         for e in edits:
             if e.action == '采用':
                 dependency = group(module, e.path)
-                if key in locked or key in freeze or identity:
+                allowed_star = key in stars_only and e.path == (key, '稀有度')
+                if (key in locked and not allowed_star) or key in freeze or identity:
                     e.action, e.note = '冲突', '条目不唯一、无法解析或身份发生变化'
                 elif dependency in changed_online:
                     e.action, e.note = '冲突', f'关联的{dependency}同时有线上编辑'
@@ -191,6 +217,17 @@ def merge(module, base, proposed, live, locked=(), freeze=()):
             elif e.action == '冲突' and not e.note:
                 e.note = '同一字段两边改为不同值或发生删除'
         all_edits.extend(edits)
+    if module == 'ShipClass':
+        members = Counter(i for ids in out.values() if isinstance(ids, list) for i in ids)
+        for e in all_edits:
+            if e.action == '采用' and len(e.path) == 1 and isinstance(e.proposed, list):
+                added = set(e.proposed) - set(e.base if isinstance(e.base, list) else ())
+                if any(members[i] > 1 for i in added):
+                    e.action, e.note = '冲突', '同一舰船在线上已被归入另一显示分组'
+                    if e.live is MISSING:
+                        out.pop(e.path[0], None)
+                    else:
+                        out[e.path[0]] = deepcopy(e.live)
     # A pair of independently reasonable edits can imply a negative growth rate.
     for e in all_edits:
         if e.action == '采用' and module == '舰娘数据' and len(e.path) == 4 and e.path[1] == '数据':

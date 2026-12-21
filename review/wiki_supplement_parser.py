@@ -72,10 +72,16 @@ def update_classes(before, ships, raw):
             continue
         label = class_label(ship)
         ctype = raw[sid]['api_ctype']
-        if not label:
+        # Group names belong to the presentation layer. A new member
+        # can use an existing label only if the mapping is unambiguous.
+        known = groups[ctype, label] if label else set()
+        if len(by_type[ctype]) == 1 and type(ctype) is int and ctype > 0:
+            group = next(iter(by_type[ctype]))
+            if not all(i in raw and raw[i]['api_ctype'] == ctype for i in before[group]):
+                continue
+        elif not label:
             continue
-        known = groups[ctype, label]
-        if len(known) == 1:
+        elif len(known) == 1:
             group = next(iter(known))
         elif label == 'Fletcher' and by_type[ctype] == {'弗莱彻'}:
             group = '弗莱彻'
@@ -133,6 +139,11 @@ class SlotLabels:
             self.ids[normalized(name)].add(eid)
         for name, eid in ITEM_ALIASES.items():
             self.ids[normalized(name)].add(eid)
+        # The abbreviated mast is safe only while it names one known
+        # type-12 radar. A future second mast must go back to review.
+        masts = [i for i, n in names.items() if normalized(n).startswith('电探装备桅')]
+        if masts == [506] and self.types.get(506) == 12:
+            self.ids['电探装备桅'].add(506)
         self.groups = dict(EXTRA_GROUPS)
         for name, kind in GENERIC_TYPES.items():
             self.groups[name] = (kind, {eid for eid, t in self.types.items() if t == kind})
