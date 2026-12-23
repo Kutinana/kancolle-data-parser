@@ -1,14 +1,14 @@
 {
   "format": 1,
   "sources": {
-    "version": "6.3.9.0",
-    "client_epoch": 1797594874,
-    "client_sha256": "b5167022bcb2d0eaab348716b7d5eb3d2e97415ee73161887d1d45f470e95646",
-    "start2_commit": "7034ad5bd4e3382ccae7ace3279918ebbb302a3c",
-    "start2_commit_epoch": 1797637621,
-    "start2_data_sha256": "030f1e31ffbf894b45f1e04e44e920f6bc2fa4639c579b4502c2786886a576dc",
-    "poi_epoch": 1797955904,
-    "poi_sha256": "30275770255f7004052e451a7ab84a9bc3d9efc35355ed5ffdcb5b7b829f09bd"
+    "version": "6.3.9.1",
+    "client_epoch": 1798021559,
+    "client_sha256": "ec1960dc79345d1b060310c42022dc1b8b05fd4c189d779c5155870807ccdc6d",
+    "start2_commit": "0ef033fc7a6dabf60cc54fb8c7b1656392b28074",
+    "start2_commit_epoch": 1798021901,
+    "start2_data_sha256": "53e0207f9ba228a128b038718a7920c7c56d3e9fdc7645cad2980164a8b61f97",
+    "poi_epoch": 1798042297,
+    "poi_sha256": "6c9be90c5e76d4a4ca3b60863499026eb3c24ad015b7d5f6c4516b5d964796b6"
   },
   "coverage": {
     "ships": 875,
@@ -16,12 +16,12 @@
     "remodels": 568,
     "level_one_starts": 332,
     "unresolved_ships": 0,
-    "observed_since_client": 871
+    "observed_since_client": 728
   },
   "files": {
     "ships": "0e43779dc904bab69b4d64721816be6bc640fc48bed21b802ec93ea53d470103",
     "items": "30823f9fd5a1a622f5ebe190f2824a8a18b1edeb763d8ec7e964b9345be24727",
-    "growth": "f85a0ecc281f3c4159a1a9eb08918ecf75a902d9c7e65a19be6f7b235863bea5",
+    "growth": "61454613439cc73079942155a7596a61266128e7630b6146b39ddb3abbe063a9",
     "pending": "8e1d794b49e35ea828279c6a8c95282bbb9a0787cf5c9385256c2cc9d17baeb7",
     "series": "1c4559253e4c901ee4188e8514ffe1306d8105db6fd07f5b9f4f0959e52e17d4",
     "equipment_rules": "363669c3edd947f998f0de0b36719e7db16f1b2e29261e40c7aa45c975bcbf07",
