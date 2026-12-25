@@ -7,8 +7,8 @@
     "start2_commit": "0ef033fc7a6dabf60cc54fb8c7b1656392b28074",
     "start2_commit_epoch": 1798021901,
     "start2_data_sha256": "53e0207f9ba228a128b038718a7920c7c56d3e9fdc7645cad2980164a8b61f97",
-    "poi_epoch": 1798128700,
-    "poi_sha256": "6cf352f4cd23d1b0a0375422664d8b3b63ffd81dcfa9005e77a0c58d653bbf88"
+    "poi_epoch": 1798215136,
+    "poi_sha256": "0d2902f7dde1e27264a401d7c82d9d3364363f7c6875ef0ab830e7dde6ca8924"
   },
   "coverage": {
     "ships": 875,
@@ -16,12 +16,12 @@
     "remodels": 568,
     "level_one_starts": 332,
     "unresolved_ships": 0,
-    "observed_since_client": 847
+    "observed_since_client": 863
   },
   "files": {
     "ships": "0e43779dc904bab69b4d64721816be6bc640fc48bed21b802ec93ea53d470103",
     "items": "30823f9fd5a1a622f5ebe190f2824a8a18b1edeb763d8ec7e964b9345be24727",
-    "growth": "c3bc2bd7b09e7f60df4144d1cce37ba7b774630f6df12505ce2e08a5c69b96c3",
+    "growth": "3bca9707200ec810a18b62b9690698d5655e3aade43d7892de5b208fa33db527",
     "pending": "8e1d794b49e35ea828279c6a8c95282bbb9a0787cf5c9385256c2cc9d17baeb7",
     "series": "1c4559253e4c901ee4188e8514ffe1306d8105db6fd07f5b9f4f0959e52e17d4",
     "equipment_rules": "363669c3edd947f998f0de0b36719e7db16f1b2e29261e40c7aa45c975bcbf07",
