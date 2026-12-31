@@ -13,6 +13,8 @@ section{margin-bottom:20px}a{color:#006f66;text-underline-offset:3px}p{margin:6p
 <header><main><div><div class="brand">KCWIKI　/　数据审阅</div><h1>更新核对</h1><div id="version"></div></div><div id="status"></div></main></header>
 <main>
 <section><h2>模块与修订</h2><div id="totals"></div></section>
+<section id="equipment" hidden><h2>舰娘装备数据改</h2><div class="card" style="padding:12px 16px">
+<div id="breakdown"></div><p id="batch"></p><div class="links" id="options"></div></div></section>
 <div id="tabs"></div>
 <div class="filters"><select id="module" aria-label="按模块筛选"></select><input id="search" type="search" placeholder="查编号、名称、字段或依据" aria-label="搜索"><button id="clear">清除筛选</button></div>
 <p id="tip"></p>
@@ -43,11 +45,20 @@ for(const [n,s] of Object.entries(m.modules)){
  $('totals').append(line)
 }
 if(!$('totals').childElementCount)$('totals').textContent='本轮核对未发现变动。';
+if(!m.client_rules)$('totals').append(el('p','未能核验对应版本的客户端规则，本批保留线上装备适用与装备格。'));
+const eq='舰娘装备数据改', e=m.equipment;
+if(e?.fields||m.star_differences){
+ $('equipment').hidden=false;
+ $('breakdown').textContent='默认采用 '+(e?.rows||0)+' 件装备的 '+(e?.fields||0)+' 处改动。另有 '+m.star_differences+' 件卡面星数差异，仅供参考，保留线上星数。';
+ if(e?.batch)$('batch').textContent='与上批回放对照，'+(e.batch['上批已有']||0)+' 处已有相同改动，'+(e.batch['新增']||0)+' 处新增，'+(e.batch['值有变化']||0)+' 处值有变化。';
+ $('options').append(link('equipment.tsv','装备改动'),link('stars.tsv','卡面星数差异'));
+}
 const headings=['模块','编号及名称','字段','线上 C','合并后','依据'];
 const tabs={
  '采用':[headings,'只列相对线上 C 的增量。冲突模块暂不收录到 updated。'],
  '优先复核':[headings,'上一批在这些字段或关联组出现过冲突。新基线已重算，仍建议提交前逐项查看。'],
  '冲突':[['模块','编号及名称','字段','基线 A','本地 B','线上 C','保留原因'],'冲突字段保留线上值，整份模块暂缓提交。'],
+ '卡面星数':[['模块','编号及名称','基线 A','线上 C（保留）','卡面星数','依据与来源'],'仅列与线上不同的卡面星数。此处建议仅供参考，不计入采用、冲突或 Lua 差异。'],
  '一手核验':[['模块','编号及名称','分类及字段','基线 A','证据值 B','核对结果与来源'],'按基线核验装备卡面、改修、舰级、原名和实装。此表含原值吻合项，是否应改请看三方合并结论。'],
  '疑点':[['模块','编号及名称','分类及字段','检查时原值','暂缓原因'],'证据不足、来源不一致或表结构有歧义。每一项都沿用原值。'],
  '线上保留':[['模块','编号及名称','字段','基线 A','线上 C','处理依据'],'只有线上一方改动。注释和表外文本也会按线上原文保留。'],
@@ -59,20 +70,32 @@ const rows=Object.fromEntries(Object.keys(tabs).map(x=>[x,[]]));
 for(const x of db.changes){
  const common=[x.module,x.code+' '+x.name,x.field];
  const cells=x.action==='采用'?[x.live,x.final]:x.action==='冲突'?[x.base,x.local,x.live]:[x.base,x.live];
- rows[x.action].push([...common,...cells,x.reason]);if(x.priority)rows['优先复核'].push([...common,...cells,x.reason])
+ const row=[...common,...cells,x.batch?'〔'+x.batch+'〕'+x.reason:x.reason];
+ row.batch=x.batch;
+ rows[x.action].push(row);if(x.priority)rows['优先复核'].push([...common,...cells,x.reason])
 }
+for(const x of db.stars||[])rows['卡面星数'].push([eq,x.code+' '+x.name,x.base,x.live,x.card,x.reason+' '+x.source]);
 const display=v=>typeof v==='string'?v:(JSON.stringify(v)??'—');
 for(const x of db.verified||[])rows['一手核验'].push([x.module,x.code+' '+x.name,x.category+' · '+x.field,display(x.old),display(x.value),x.result+' · '+x.reason+' '+x.source]);
 for(const x of db.pending)rows['疑点'].push([x.module,x.code+' '+(x.name||''),x.category+' · '+x.field,JSON.stringify(x.old)??'—',x.reason]);
 for(const x of db.protected)rows['保护的改造关系'].push(['舰娘数据',x.code+' '+x.name,x.old,x.parents.join('、'),x.reason]);
 for(const r of db.permissions)rows['逐件许可'].push(['舰娘装备格数据',r[0]+' '+r[1],r[2],r[3]+' '+r[4],r[5]?r[5]+' / '+r[6]:'—',r[7]?r[7]+' / '+r[8]:'—']);
-let selected=m.actions['采用']?'采用':m.actions['冲突']?'冲突':'疑点',page=0;
+let selected=m.actions['采用']?'采用':m.actions['冲突']?'冲突':m.pending?'疑点':m.star_differences?'卡面星数':'疑点',page=0;
 const size=40;
+const scope=el('select');
+scope.setAttribute('aria-label','装备字段');
+scope.append(new Option('全部装备改动',''));
+if(e?.batch)scope.append(new Option('上批没有或值有变化','new'));
+$('module').after(scope);
+scope.onchange=reset;
 function draw(){
  const [headers,tip]=tabs[selected];$('tip').textContent=tip;
  for(const btn of $('tabs').children)btn.setAttribute('aria-pressed',String(btn.dataset.key===selected));
  const term=$('search').value.toLowerCase().trim(),mod=$('module').value;
- const found=rows[selected].filter(r=>(!mod||mod===r[0])&&(!term||r.join(' ').toLowerCase().includes(term)));
+ scope.hidden=selected!=='采用'||mod!==eq||!e?.batch;
+ const field=scope.hidden?'':scope.value;
+ const found=rows[selected].filter(r=>(!mod||mod===r[0])&&(!term||r.join(' ').toLowerCase().includes(term))
+  &&(!field||['新增','值有变化'].includes(r.batch)));
  const offset=page*size;
  const hr=el('tr');for(const h of headers)hr.append(el('th',h));$('head').replaceChildren(hr);
  const frag=document.createDocumentFragment();
@@ -82,7 +105,7 @@ function draw(){
    const str=String(value),td=el('td',null,i===1?'num':i===0?'small':headers[i]==='合并后'?'to':headers[i]==='线上 C'?'from':'');
    if(str.length>112){const d=el('details');d.append(el('summary',str.slice(0,70)+'…'),el('div',str));td.append(d)}
    else td.textContent=str;
-   if(selected==='一手核验' && i===5){
+   if((selected==='一手核验'||selected==='卡面星数') && i===5){
     const src=str.split(' ').pop();
     if(/^https:\/\/(?:w12p\.kancolle-server\.com|tsunkit\.net|api\.poi\.moe)\//.test(src))td.append(' ',link(src,'查看来源'))
    }
@@ -94,8 +117,8 @@ function draw(){
  $('prev').disabled=!page;$('next').disabled=offset+size>=found.length
 }
 function reset(){page=0;draw()}
-for(const k of Object.keys(tabs)){const b=el('button',k+'  '+rows[k].length);b.dataset.key=k;b.onclick=()=>{selected=k;reset()};$('tabs').append(b)}
-$('module').onchange=reset;$('search').oninput=reset;$('clear').onclick=()=>{$('module').value='';$('search').value='';reset()};
+for(const k of Object.keys(tabs)){const b=el('button',k+'  '+rows[k].length);b.dataset.key=k;b.onclick=()=>{selected=k;if(k==='卡面星数')$('module').value=eq;reset()};$('tabs').append(b)}
+$('module').onchange=reset;$('search').oninput=reset;$('clear').onclick=()=>{scope.value='';$('module').value='';$('search').value='';reset()};
 for(const [key,n] of [['prev',-1],['next',1]])$(key).onclick=()=>{page+=n;draw();$('tabs').scrollIntoView()};
 draw();
 </script>

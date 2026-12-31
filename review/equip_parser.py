@@ -227,7 +227,7 @@ def update_and_merge_equip(lua_data, json_equip, api_data=None, ship_cn_names=No
         )
 
         # The API rarity and the number of stars actually printed are separate.
-        stars = apply_card(eq_key, existing or item, json_s, observed)
+        stars = apply_card(eq_key, existing or item, json_s, observed, new=eq_key not in lua_data)
         if stars is not None or '稀有度' in existing:
             item['稀有度'] = stars
 

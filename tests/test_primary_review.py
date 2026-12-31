@@ -2,7 +2,7 @@ from copy import deepcopy
 from datetime import datetime
 import struct
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zlib
 
 from collector import cards, equipment
@@ -49,10 +49,14 @@ class CardTests(unittest.TestCase):
             rarity=4,
             card=dict(method=1, file='0032_1234.png?version=2', sha256='a' * 64, stars=3),
         )
-        self.assertEqual(proof.apply_card('032', old, raw, obs), '☆☆☆')
+        self.assertEqual(proof.apply_card('032', old, raw, obs), old['稀有度'])
+        new = {'ID': 32, '日文名': '電探'}
+        self.assertEqual(proof.apply_card('032', new, raw, obs, new=True), '☆☆☆')
+        self.assertIsNone(proof.apply_card('032', new, raw, obs))
         self.assertEqual(proof.apply_card('032', dict(old, 稀有度='☆☆☆ '), raw, obs), '☆☆☆ ')
         self.assertEqual(proof.apply_card('032', dict(old, 稀有度='待核'), raw, obs), '待核')
         for bad in (dict(raw, api_version=3), dict(raw, api_id=33), dict(raw, api_name='他')):
+            self.assertIsNone(proof.apply_card('032', new, bad, obs, new=True))
             self.assertEqual(proof.apply_card('032', old, bad, obs), old['稀有度'])
         self.assertEqual(proof.apply_card('032', old, raw, {}), old['稀有度'])
         self.assertEqual(proof.apply_card('032', old, raw, dict(obs, card={})), old['稀有度'])
@@ -71,17 +75,17 @@ class CardTests(unittest.TestCase):
             cards.annotate(items, api, old, 'js', lambda _: b'two')
             self.assertNotEqual(items[1]['card']['sha256'], old['1']['card']['sha256'])
 
-    def test_note_collision_allows_only_a_unique_star_field(self):
+    def test_note_collision_allows_audit_but_no_write(self):
         text = 'd.equipDataTb={["151"]={ID=151,["备注"]="a",["稀有度"]="☆☆",["备注"]="b"}}'
         doc = Document('舰娘装备数据改', text.encode())
         self.assertEqual(doc.stars_only, {'151'})
         candidate = deepcopy(doc.rows)
         candidate['151']['稀有度'] = '☆'
-        merged, edits = merge(
-            '舰娘装备数据改', doc.rows, candidate, doc.rows, doc.locked, stars_only=doc.stars_only
-        )
-        self.assertEqual(edits[0].action, '采用')
-        self.assertEqual(doc.render(merged).decode(), text.replace('☆☆', '☆'))
+        merged, edits = merge('舰娘装备数据改', doc.rows, candidate, doc.rows, doc.locked)
+        self.assertFalse(edits)
+        self.assertEqual(doc.render(merged).decode(), text)
+        with self.assertRaises(ValueError):
+            doc.render(candidate)
         candidate['151']['备注'] = 'changed'
         with self.assertRaises(ValueError):
             doc.render(candidate)
@@ -125,6 +129,32 @@ class ObservationTests(unittest.TestCase):
         self.assertIsNone(decide(pairs - {(2, '77', 1, 0)}))
         cost['cost']['changeFlag'] = 1
         self.assertIsNone(decide(pairs))
+
+    def test_12_7cm_daily_improvement_does_not_rely_on_upgrade_note(self):
+        helpers = list(range(31))
+        recipe = {
+            'days': {str(day): helpers for day in range(7)},
+            'costs': {'ordinary': {
+                'cost': {'changeFlag': 0},
+                'seen': {str(h): {str(day): [0, 6] for day in range(7)} for h in helpers},
+            }},
+            'upgrades': [[63, 0]],
+        }
+        g = Mock()
+        g.raw = {h: {'api_stype': h % 3 + 1} for h in helpers if h}
+        g.snap.recent_pairs = {(2, '101', day, h) for day in range(7) for h in helpers}
+        branch = {'日期': {d: ['×'] for d in proof.DAYS}, '改修备注': '可更新舰娘：<b>〇</b>',
+                  '更新装备': {'装备': '063', '等级': 0}}
+        item = {'ID': 2, '装备改修': branch}
+        proof.review_recipes(g, '002', item, {'101': recipe}, {})
+        self.assertEqual(branch['日期'], {d: ['〇'] for d in proof.DAYS})
+        self.assertEqual(g.confirm.call_count, 7)
+        self.assertEqual(branch['改修备注'], '可更新舰娘：<b>〇</b>')
+        branch['日期']['三'] = ['×']
+        g.snap.recent_pairs.remove((2, '101', 3, 0))
+        proof.review_recipes(g, '002', item, {'101': recipe}, {})
+        self.assertEqual(branch['日期']['三'], ['×'])
+        g.issue.assert_called_once()
 
     def test_only_exact_listed_form_and_aggregate_without_private_ids(self):
         table = {}

@@ -66,32 +66,30 @@ def card_fact(key, old, raw, observed):
     return card
 
 
-def apply_card(key, old, raw, observed):
-    """Keep typography on a correct row, including deliberate spaces around the stars."""
-    current = old.get('稀有度')
+def apply_card(key, old, raw, observed, *, new=False):
+    """Only initialise a brand new row. Existing wiki star literals are editorial."""
+    if not new:
+        return old.get('稀有度')
     card = card_fact(key, old, raw, observed)
-    if card is None or (
-        current is not None and (not isinstance(current, str) or not re.fullmatch('[☆]*', current.strip()))
-    ):
-        return current
-    if current and current.strip() == '☆' * card['stars']:
-        return current
-    return '☆' * card['stars']
+    return '☆' * card['stars'] if card else None
 
 
 def assess_card(g, key, old, item, raw):
     before = old.get('稀有度')
     card = card_fact(key, old or item, raw, g.snap.items.get(raw['api_id'], {}))
-    if not card or not isinstance(item.get('稀有度'), str) or item['稀有度'].strip() != '☆' * card['stars']:
+    if not card or (before is not None and (
+        not isinstance(before, str) or not re.fullmatch('☆*', before.strip())
+    )):
         g.issue(key, '稀有度', before, '卡面版本、星形或原字段未能验证，不按 api_rare 换算')
         return
+    printed = '☆' * card['stars']
     mode = '按原图摘要人工核对遮挡' if card.get('visual') else '核对星形位置、形状和数量'
     url = 'https://w12p.kancolle-server.com/kcs2/resources/slot/card/' + card['file']
     g.confirm(
         key,
         '稀有度',
         before,
-        item['稀有度'],
+        before if before and before.strip() == printed else printed,
         f"官方图鉴 {card['stars']} 星，{mode}。主表 api_rare={raw['api_rare']} 单独保留。"
         f"卡面 SHA-256 {card['sha256']}",
         url,

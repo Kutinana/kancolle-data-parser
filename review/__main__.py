@@ -118,7 +118,7 @@ def validate(run):
     return meta, wiki.read_revisions(run / 'base')
 
 
-def check(run, dest, current=None):
+def check(run, dest, current=None, replay=None):
     meta, origin = validate(run)
     base = run / 'base'
     dest.mkdir(parents=True, exist_ok=False)
@@ -133,7 +133,7 @@ def check(run, dest, current=None):
                 e['priority'] = True
                 e['reason'] = '上批在此字段或关联组发生过冲突。本次对新基线重算。' + e['reason']
     drift = {} if current else wiki.moved(latest)
-    export(dest, meta, summary, changes, pending, rules, drift, local=bool(current))
+    export(dest, meta, summary, changes, pending, rules, drift, local=bool(current), replay=replay)
     return data(dest / 'review.json')
 
 
@@ -162,6 +162,7 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     fresh = args.mode == 'fresh'
+    history = None
     if fresh:
         if not args.revision:
             parser.error('fresh requires --revision')
@@ -177,7 +178,7 @@ def main():
         if not args.previous:
             parser.error('check requires a saved batch')
         run = args.previous
-    report = check(run, args.out / 'current', current=args.live)
+    report = check(run, args.out / 'current', current=args.live, replay=history)
     if fresh:
         package_state(run, args.out / 'state')
     delivery = args.out / 'delivery'

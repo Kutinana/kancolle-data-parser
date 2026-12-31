@@ -30,13 +30,21 @@ def summary(manifest, env):
     if manifest.get('cards'):
         c = manifest['cards']
         rows += [f"官方卡面核对 {sum(c.values())} 件，基线吻合 {c.get('原值吻合', 0)} 件，"
-                 f"星数候选 {c.get('生成候选', 0)} 件。明细见 `verified.tsv`。", '']
+                 f"与线上星数不同的 {manifest.get('star_differences', 0)} 件单列在 `stars.tsv`，"
+                 "仅供参考，保留线上星数。", '']
+    if manifest.get('equipment'):
+        e = manifest['equipment']
+        rows += [f"**装备相对线上**　{e['rows']} 件、{e['fields']} 处，不含卡面星数纠错。", '']
+        if 'batch' in e:
+            b = e['batch']
+            rows += [f"与上批回放对照，{b.get('上批已有', 0)} 处已有相同改动，"
+                     f"{b.get('新增', 0)} 处新增，{b.get('值有变化', 0)} 处值有变化。详见 `equipment.tsv`。", '']
     if manifest.get('categories'):
         rows += ['疑点分类　' + '，'.join(f'{k} {v}' for k,v in manifest['categories'].items()), '']
     if manifest['moved']:
         rows += ['**核对期间有新的线上修订，本次不提供 Lua。请重新复核。**', '']
     if not manifest.get('client_rules', True):
-        rows += ['**客户端装备规则发生变化，本批保留原装备许可与装备格。**', '']
+        rows += ['**未能核验对应版本的客户端规则，本批保留原装备许可与装备格。**', '']
     if not manifest['recent_conditions']:
         rows += ['近期改修证据不足。保留现有星期。', '']
     if previous and not recheck:

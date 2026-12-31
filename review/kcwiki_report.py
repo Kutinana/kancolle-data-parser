@@ -176,6 +176,31 @@ def permissions(code, name, old, new, labels):
         yield [code, name, category, i, labels.names.get(i, ''), *a.get(i, ('', '')), *b.get(i, ('', ''))]
 
 
+EQUIPMENT = '舰娘装备数据改'
+
+
+def star_differences(findings, base, live, blocked):
+    """Compare frozen card evidence to C, ignoring deleted, ambiguous and replaced rows."""
+    for f in findings:
+        if f['module'] != EQUIPMENT or f['category'] != '卡面星数' or f['field'] != '稀有度':
+            continue
+        key = f['code']
+        before, now = base.get(key), live.get(key)
+        if key in blocked or not isinstance(before, dict) or not isinstance(now, dict):
+            continue
+        if type(now.get('ID')) is not int or now['ID'] != before.get('ID') or key != f"{now['ID']:03d}":
+            continue
+        stars = now.get('稀有度', '')
+        card = f['value']
+        if not (isinstance(stars, str) and re.fullmatch('☆*', stars.strip())
+                and isinstance(card, str) and re.fullmatch('☆{1,7}', card.strip())):
+            continue
+        if stars.strip() != card.strip():
+            yield dict(code=key, name=now.get('中文名') or now.get('日文名', ''),
+                       base=show(before.get('稀有度', MISSING)), live=show(now.get('稀有度', MISSING)),
+                       card=card.strip(), reason=f['reason'], source=f.get('source', ''))
+
+
 def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
     """Render C + accepted edits. Conflict candidates never replace C."""
     changes, pending, rules = [], list(meta.get('issues', [])), []
@@ -210,7 +235,7 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
                     field='Lua 结构',
                     old=None,
                     kind='疑点',
-                    reason=note + ('，只允许单独核对唯一的稀有度字段，保留其余源码'
+                    reason=note + ('，卡面星数仅作参考，整条保留线上代码'
                                    if key in stars_only else '，整条保留线上代码'),
                 )
             )
@@ -229,7 +254,11 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
         elif module == '舰娘装备数据改':
             # Avoid reinterpreting one simultaneous change as two different IDs.
             frozen = {k for k in b.rows if k in c.rows and b.rows[k].get('ID') != c.rows[k].get('ID')}
-        result, edits = merge(module, a.rows, b.rows, c.rows, locked, freeze=frozen, stars_only=stars_only)
+            meta['star_differences'] = sorted(
+                star_differences(meta.get('findings', []), a.rows, c.rows, (locked - stars_only) | frozen),
+                key=lambda f: f['code'],
+            )
+        result, edits = merge(module, a.rows, b.rows, c.rows, locked, freeze=frozen)
         if module == '舰娘数据':
             dependent |= {e.path[0] for e in edits if e.action == '冲突'}
         if module == '舰娘装备数据改':
@@ -310,7 +339,26 @@ def resolve(folder, baseline, proposal, live, base_ids, live_ids, meta):
     return changes, pending, rules, summary
 
 
-def export(folder, meta, summary, changes, pending, rules, drift, local=False):
+def equipment_changes(changes, previous=None):
+    """Compare accepted live-to-merged values against the last proposal replayed on this base."""
+    def accepted(rows):
+        return [r for r in rows if r['module'] == EQUIPMENT and r['action'] == '采用']
+
+    rows = accepted(changes)
+    if not rows:
+        return {}
+    info = dict(rows=len({r['code'] for r in rows}), fields=len(rows))
+    if previous is not None:
+        old = {(r['code'], r['field']): (r['live'], r['final']) for r in accepted(previous)}
+        for r in rows:
+            before = old.get((r['code'], r['field']))
+            r['batch'] = ('新增' if before is None else
+                          '上批已有' if before == (r['live'], r['final']) else '值有变化')
+        info['batch'] = dict(Counter(r['batch'] for r in rows))
+    return info
+
+
+def export(folder, meta, summary, changes, pending, rules, drift, local=False, replay=None):
     from datetime import datetime, timezone
 
     counts = Counter(x['action'] for x in changes)
@@ -318,6 +366,8 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
     for f in verified:
         f['name'] = meta.get('display', {}).get(f['module'], {}).get(f['code'], '')
         f['result'] = '原值吻合' if f['old'] == f['value'] else '生成候选'
+        if f['category'] == '卡面星数' and f['old'] != f['value']:
+            f['result'] = '卡面实测' if f['old'] is None else '仅供参考'
     for x in pending:
         x.setdefault('category', classify(x['module'], x['field']))
     as_tsv(folder / 'verified.tsv',
@@ -361,6 +411,19 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
     )
     permissions_count = dict(Counter(r[2] for r in rules))
     safe = [n for n, s in summary.items() if s['edited_rows'] and not s['conflict_rows'] and not drift]
+    previous = None
+    if replay and EQUIPMENT in summary:
+        # Only compare changes calculated against the same live revision content.
+        prior = replay['manifest']['modules'][EQUIPMENT]
+        if prior['before_sha1'] == summary[EQUIPMENT]['before_sha1']:
+            previous = replay['changes']
+    equipment = equipment_changes(changes, previous)
+    stars = meta.get('star_differences', [])
+    as_tsv(folder / 'stars.tsv', ['编号', '名称', '基线 A', '线上 C（保留）', '卡面星数（仅参考）', '依据', '来源'],
+           ([r[k] for k in ('code', 'name', 'base', 'live', 'card', 'reason', 'source')] for r in stars))
+    as_tsv(folder / 'equipment.tsv', ['与上批回放比较', *fields],
+           ([r.get('batch', '未对照'), *vals(r)] for r in changes
+            if r['module'] == EQUIPMENT and r['action'] == '采用'))
     manifest = dict(
         generated=datetime.now(timezone.utc).isoformat(timespec='seconds'),
         local_input=local,
@@ -375,6 +438,8 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
         pending=len(pending),
         categories=dict(Counter(x['category'] for x in pending)),
         cards=dict(Counter(x['result'] for x in verified if x['category'] == '卡面星数')),
+        equipment=equipment,
+        star_differences=len(stars),
         moved=drift,
         actions=dict(counts),
         permissions=permissions_count,
@@ -387,6 +452,7 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
         dict(
             manifest=manifest,
             changes=changes,
+            stars=stars,
             pending=pending,
             verified=verified,
             protected=meta['protected'],
@@ -436,6 +502,17 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
         rows.append(
             f"|{n}|{v['base']}|[{v['live']}](https://zh.kcwiki.cn/index.php?oldid={v['live']})|{v['edited_rows']}|{v['actions'].get('采用',0)}|{v['actions'].get('冲突',0)}|{link}|"
         )
+    if not manifest['client_rules']:
+        rows += ['', '**未能核验对应版本的客户端规则，本批保留线上装备适用与装备格。**']
+    if equipment or stars:
+        rows += ['', '## 舰娘装备数据改', '',
+                 f"相对线上采用 {equipment.get('rows', 0)} 件装备的 {equipment.get('fields', 0)} 处改动。"
+                 f"另有 {len(stars)} 件卡面星数差异，仅供参考，保留线上星数。",
+                 '', '[装备改动](equipment.tsv) · [卡面星数差异](stars.tsv)']
+        if 'batch' in equipment:
+            b = equipment['batch']
+            rows += ['', f"与上批回放比较，{b.get('上批已有', 0)} 处已有相同改动，"
+                     f"{b.get('新增', 0)} 处新增，{b.get('值有变化', 0)} 处值有变化。"]
     rows += [
         '',
         '## 如何审阅',
@@ -493,6 +570,8 @@ def export(folder, meta, summary, changes, pending, rules, drift, local=False):
             'index.html',
             'verified.tsv',
             'changes.tsv',
+            'equipment.tsv',
+            'stars.tsv',
             'conflicts.tsv',
             'pending.tsv',
             'permissions.tsv',

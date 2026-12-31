@@ -137,7 +137,7 @@ class Generator:
             old, self.items, api_data=self.api, ship_cn_names=names, snapshot=self.snap
         )
         if self.client is None:
-            self.issue('全部', '装备适用', None, '客户端选择规则变化，暂不调整装备许可')
+            self.issue('全部', '装备适用', None, '未能核验对应版本的客户端规则，暂不调整装备许可')
             for k, item in result.items():
                 if '装备适用' in old.get(k, {}):
                     item['装备适用'] = old[k]['装备适用']
@@ -293,8 +293,7 @@ class Generator:
                     )
             for k in doc.locked:
                 if k in before:
-                    stars = proposed.get(k, {}).get('稀有度') if k in doc.stars_only else None
-                    proposed[k] = before[k] if not stars else dict(before[k], 稀有度=stars)
+                    proposed[k] = before[k]
             if doc.rows != before:
                 raise ValueError(f'{module} 生成过程修改了原始数据')
             data = doc.render(proposed)

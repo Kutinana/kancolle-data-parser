@@ -75,8 +75,7 @@ class Document:
                         except UnsupportedLua:
                             literal_row = False
                     self.rows[key] = row
-                    # Duplicate notes stay byte-for-byte unchanged. Only the
-                    # single, independently addressed printed star string can move.
+                    # Duplicate notes do not prevent reading a unique star literal for the audit.
                     if (module == '舰娘装备数据改' and unique and literal_row
                             and repeated and repeated <= {'备注', '无数量列'}
                             and type(row.get('稀有度')) is str and type(row.get('ID')) is int
@@ -96,12 +95,7 @@ class Document:
         for k in self.locked:
             if same(rows.get(k), self.rows.get(k)):
                 continue
-            row = rows.get(k)
-            if (k not in self.stars_only or not isinstance(row, dict)
-                    or not isinstance(row.get('稀有度'), str)
-                    or not 1 <= len(row['稀有度']) <= 7 or set(row['稀有度']) != {'☆'}
-                    or not same(row, dict(self.rows[k], 稀有度=row['稀有度']))):
-                raise UnsupportedLua('尝试改写受保护条目')
+            raise UnsupportedLua('尝试改写受保护条目')
         if self.rows == rows:
             return self.body
         result = self.lua.render_changes(self.rows, rows, self.encode).encode()
@@ -192,11 +186,19 @@ def group(module, path):
     return None
 
 
-def merge(module, base, proposed, live, locked=(), freeze=(), stars_only=()):
+def merge(module, base, proposed, live, locked=(), freeze=()):
     """Keep live on conflict, preserve deletions and never synthesize an unknown reference."""
     out, all_edits = deepcopy(live), []
     for key in dict.fromkeys([*base, *proposed, *live]):
         a, b, c = (rows.get(key, MISSING) for rows in (base, proposed, live))
+        # Older frozen proposals may still contain card corrections. Remove that
+        # intent before computing conflicts, without touching the evidence or C.
+        if module == '舰娘装备数据改' and isinstance(a, dict) and isinstance(b, dict):
+            b = b.copy()
+            if '稀有度' in a:
+                b['稀有度'] = a['稀有度']
+            else:
+                b.pop('稀有度', None)
         edits = list(walk(module, (key,), a, b, c))
         changed_online = {group(module, e.path) for e in edits if e.action in ('线上保留', '冲突')}
         changed_online.discard(None)
@@ -204,8 +206,7 @@ def merge(module, base, proposed, live, locked=(), freeze=(), stars_only=()):
         for e in edits:
             if e.action == '采用':
                 dependency = group(module, e.path)
-                allowed_star = key in stars_only and e.path == (key, '稀有度')
-                if (key in locked and not allowed_star) or key in freeze or identity:
+                if key in locked or key in freeze or identity:
                     e.action, e.note = '冲突', '条目不唯一、无法解析或身份发生变化'
                 elif dependency in changed_online:
                     e.action, e.note = '冲突', f'关联的{dependency}同时有线上编辑'
