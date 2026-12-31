@@ -124,15 +124,14 @@ def observed_days(row, recipes, helper_names, item_id, recent_pairs, families):
                 dates[day] = [helper_names[s] for s in sorted(candidates)]
             continue
 
-        # Populated days can use a single name for several remodels. Do not
-        # expand these labels. A new helper must have its own dated evidence.
-        represented = {families[label] for label in current}
+        # Respect existing family shorthand. For a family missing from the
+        # original day, retain each independently verified form in this batch.
+        represented = frozenset(families[label] for label in current)
         eligible = [sid for sid, stars in confirmed.items() if len(stars) >= 2]
         for sid in sorted(eligible, key=lambda i: (helper_names[i] not in used, i)):
             name = helper_names[sid]
             if name in families and families[name] not in represented:
                 current.append(name)
-                represented.add(families[name])
 
 
 def update_equipment(item, recipes, helper_names, recent_pairs=frozenset(), families=None):

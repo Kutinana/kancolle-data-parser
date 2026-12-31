@@ -7,6 +7,7 @@ import zlib
 
 from collector import cards, equipment
 from review import kcwiki_proofs as proof
+from review.kcwiki_improvements import observed_days
 from review.abyss_equip_parser import merge_incrementally
 from review.kcwiki_merge import Document, merge
 from review.wiki_supplement_parser import SlotLabels, update_classes
@@ -155,6 +156,27 @@ class ObservationTests(unittest.TestCase):
         proof.review_recipes(g, '002', item, {'101': recipe}, {})
         self.assertEqual(branch['日期']['三'], ['×'])
         g.issue.assert_called_once()
+
+    def test_both_reported_samidare_forms_survive_on_friday(self):
+        names = {43: '时雨', 243: '时雨改', 246: '五月雨改', 757: '五月雨改补', 46: '五月雨'}
+        families = {name: 43 if i in (43, 243) else 46 for i, name in names.items()}
+        costs = {'buildkit': 1, 'changeFlag': 0}
+
+        def recipe(ids):
+            return {
+                'days': {'5': ids},
+                'costs': {'ordinary': {'cost': costs, 'seen': {str(i): {'5': [0, 7]} for i in ids}}},
+            }
+
+        recipes = {'2061': recipe([246, 757]), '232': recipe([43, 243])}
+        pairs = {(27, '2061', 5, 246), (27, '2061', 5, 757), (27, '232', 5, 243)}
+        row = {'日期': {'五': ['时雨']}}
+        for _ in range(2):
+            observed_days(row, recipes, names, 27, pairs, families)
+            self.assertEqual(row['日期']['五'], ['时雨', '五月雨改', '五月雨改补'])
+        row = {'日期': {'五': ['时雨']}}
+        observed_days(row, recipes, names, 27, {(27, '2061', 5, 757)}, families)
+        self.assertEqual(row['日期']['五'], ['时雨', '五月雨改补'])
 
     def test_only_exact_listed_form_and_aggregate_without_private_ids(self):
         table = {}
